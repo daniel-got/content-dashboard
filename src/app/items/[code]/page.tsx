@@ -86,13 +86,13 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
     item.campaign_id
       ? supabase
           .from("campaigns")
-          .select("id, name, requires_product_link")
+          .select("id, title, requires_product_link")
           .eq("id", item.campaign_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
     supabase
       .from("item_assignments")
-      .select("person_id, role")
+      .select("person_id, role_in_item")
       .eq("item_id", item.id),
     supabase
       .from("assets")
@@ -107,14 +107,14 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
       .order("published_at", { ascending: false }),
     supabase
       .from("submissions")
-      .select("id, campaign_id, review_status, submitted_url, submitted_at")
+      .select("id, campaign_id, review_status, proof_url, submitted_at")
       .eq("item_id", item.id)
       .order("submitted_at", { ascending: false }),
     supabase
       .from("qc_reviews")
-      .select("id, reviewer_id, decision, notes, asset_version_reviewed, reviewed_at")
+      .select("id, reviewer_id, decision, notes, asset_version_reviewed, created_at")
       .eq("item_id", item.id)
-      .order("reviewed_at", { ascending: false }),
+      .order("created_at", { ascending: false }),
     supabase
       .from("item_notes")
       .select("id, author_id, note_type, body, created_at")
@@ -135,7 +135,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
   );
 
   const hasPublisherAssigned = (assignmentsRes.data ?? []).some(
-    (a) => a.role === "publisher",
+    (a) => a.role_in_item === "publisher",
   );
 
   const failedQc = (qcReviewsRes.data ?? []).find(
@@ -491,9 +491,9 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                             <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700">
                               {sub.review_status as string}
                             </span>
-                            {Boolean(sub.submitted_url) && (
+                            {Boolean(sub.proof_url) && (
                               <a
-                                href={sub.submitted_url as string}
+                                href={sub.proof_url as string}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="ml-2 text-blue-700 hover:underline"
@@ -557,7 +557,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                             (review.decision as string)}
                         </span>
                         <span className="text-xs text-neutral-500">
-                          {formatWib(review.reviewed_at as string | null)}
+                          {formatWib(review.created_at as string | null)}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-neutral-600">

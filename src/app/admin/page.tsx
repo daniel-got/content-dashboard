@@ -55,7 +55,7 @@ export default async function AdminPage() {
       // Never select token_hash for UI rendering
       supabase
         .from("agent_tokens")
-        .select("id, person_id, label, scopes, last_used_at, revoked_at")
+        .select("id, person_id, name, scopes, last_used_at, revoked_at")
         .order("created_at", { ascending: false }),
       supabase
         .from("import_runs")
@@ -486,7 +486,7 @@ export default async function AdminPage() {
               tokens={rawTokens.map((t) => ({
                 id: t.id as string,
                 personName: peopleMap.get(t.person_id as string) ?? "—",
-                label: t.label as string,
+                label: t.name as string,
                 scopes: Array.isArray(t.scopes) ? (t.scopes as string[]) : [],
                 lastUsedLabel: formatWib(t.last_used_at as string | null),
                 isRevoked: Boolean(t.revoked_at),
