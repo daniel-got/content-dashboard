@@ -10,6 +10,7 @@ import {
   updatePersonAction,
 } from "./actions";
 import { AdminTokenPanel } from "./AdminTokenPanel";
+import { CsvImportPanel } from "./CsvImportPanel";
 
 const ROLE_OPTIONS = [
   "owner",
@@ -36,31 +37,40 @@ export default async function AdminPage() {
   }
 
   const supabase = createServiceRoleClient();
-  const [peopleRes, lanesRes, accountsRes, tokensRes] = await Promise.all([
-    supabase
-      .from("people")
-      .select("id, name, system_role, is_active, auth_user_id")
-      .order("name"),
-    supabase
-      .from("lanes")
-      .select("code, name, id_prefix, daily_quota, publish_slots, is_paused")
-      .order("code"),
-    supabase
-      .from("accounts")
-      .select("id, platform, handle, display_name, lane_codes, is_active")
-      .order("platform")
-      .order("handle"),
-    // Never select token_hash for UI rendering
-    supabase
-      .from("agent_tokens")
-      .select("id, person_id, label, scopes, last_used_at, revoked_at")
-      .order("created_at", { ascending: false }),
-  ]);
+  const [peopleRes, lanesRes, accountsRes, tokensRes, importRunsRes] =
+    await Promise.all([
+      supabase
+        .from("people")
+        .select("id, name, system_role, is_active, auth_user_id")
+        .order("name"),
+      supabase
+        .from("lanes")
+        .select("code, name, id_prefix, daily_quota, publish_slots, is_paused")
+        .order("code"),
+      supabase
+        .from("accounts")
+        .select("id, platform, handle, display_name, lane_codes, is_active")
+        .order("platform")
+        .order("handle"),
+      // Never select token_hash for UI rendering
+      supabase
+        .from("agent_tokens")
+        .select("id, person_id, label, scopes, last_used_at, revoked_at")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("import_runs")
+        .select(
+          "id, source_tab, file_name, dry_run, rows_total, rows_imported, rows_skipped, created_at",
+        )
+        .order("created_at", { ascending: false })
+        .limit(20),
+    ]);
 
   const people = peopleRes.data ?? [];
   const lanes = lanesRes.data ?? [];
   const accounts = accountsRes.data ?? [];
   const rawTokens = tokensRes.data ?? [];
+  const importRuns = importRunsRes.data ?? [];
 
   const peopleMap = new Map<string, string>(
     people.map((p) => [p.id as string, p.name as string]),
@@ -441,6 +451,20 @@ export default async function AdminPage() {
             </table>
           </div>
         </section>
+
+        {/* CSV Import / Export */}
+        <CsvImportPanel
+          history={importRuns.map((r) => ({
+            id: r.id as string,
+            source_tab: r.source_tab as string,
+            file_name: (r.file_name as string | null) ?? null,
+            dry_run: Boolean(r.dry_run),
+            rows_total: Number(r.rows_total ?? 0),
+            rows_imported: Number(r.rows_imported ?? 0),
+            rows_skipped: Number(r.rows_skipped ?? 0),
+            created_at: formatWib(r.created_at as string | null),
+          }))}
+        />
 
         {/* Token Agent */}
         <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm">
