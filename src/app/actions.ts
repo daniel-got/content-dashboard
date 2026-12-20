@@ -9,6 +9,7 @@ import {
   type TransitionAssetRef,
   type TransitionContext,
 } from "@/lib/domain";
+import { emitTransitionSystemMessages } from "@/lib/chat/service";
 import { requireActor } from "@/lib/auth/session";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { createSsrSupabaseClient } from "@/lib/supabase/ssr";
@@ -169,6 +170,20 @@ export async function transitionItemAction(
   if (!res.ok) {
     return { ok: false, error: res.error.message };
   }
+
+  await emitTransitionSystemMessages(supabase, {
+    item: {
+      id: item.id as string,
+      code: item.code as string,
+      title: item.title as string | null,
+      lane_code: item.lane_code as string,
+      current_owner_id: (res.value.current_owner_id as string | null) ?? (item.current_owner_id as string | null),
+    },
+    toStatus,
+    newVersion: Number(res.value.version ?? item.version + 1),
+    blockedOwnerId: String(formData.get("blocked_owner_id") ?? "").trim() || null,
+    blockedReason: String(formData.get("blocked_reason") ?? "").trim() || null,
+  });
 
   revalidatePath("/");
   revalidatePath("/qc");

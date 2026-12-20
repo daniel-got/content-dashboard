@@ -72,12 +72,12 @@ export function AppShell({ actor, children }: AppShellProps) {
                   Admin
                 </Link>
               )}
-              <span
-                className="cursor-not-allowed rounded px-2.5 py-1.5 text-neutral-400"
-                title="Tersedia di milestone M4.5"
+              <Link
+                href="/chat"
+                className="rounded px-2.5 py-1.5 font-medium text-neutral-700 hover:bg-neutral-100"
               >
-                Chat (M4.5)
-              </span>
+                Chat
+              </Link>
             </nav>
           </div>
 

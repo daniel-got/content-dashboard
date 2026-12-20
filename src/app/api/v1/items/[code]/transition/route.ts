@@ -6,6 +6,7 @@ import {
   type TransitionAssetRef,
   type TransitionContext,
 } from "@/lib/domain";
+import { emitTransitionSystemMessages } from "@/lib/chat/service";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
   assertCanMutateItem,
@@ -160,7 +161,27 @@ export async function POST(
       });
 
       if (!res.ok) throw domainErrorToApiError(res.error);
-      return { status: 200, body: { item: res.value } };
+
+      const updated = res.value;
+      await emitTransitionSystemMessages(supabase, {
+        item: {
+          id: item.id as string,
+          code: item.code as string,
+          title: item.title as string | null,
+          lane_code: item.lane_code as string,
+          current_owner_id: (updated.current_owner_id as string | null) ?? (item.current_owner_id as string | null),
+        },
+        toStatus,
+        newVersion: Number(updated.version ?? item.version + 1),
+        blockedOwnerId:
+          typeof body.blocked_owner_id === "string"
+            ? body.blocked_owner_id
+            : null,
+        blockedReason:
+          typeof body.blocked_reason === "string" ? body.blocked_reason : null,
+      });
+
+      return { status: 200, body: { item: updated } };
     });
   } catch (err) {
     return jsonError(err);

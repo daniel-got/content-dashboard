@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { addNoteAction, transitionItemAction } from "@/app/actions";
+import { sendChatMessageAction } from "@/app/chat/actions";
 
 export interface TransitionOption {
   toStatus: string;
@@ -236,6 +237,68 @@ export function AddNoteForm({ itemId, itemCode }: AddNoteFormProps) {
         className="rounded bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-60"
       >
         {isPending ? "Menyimpan..." : "Simpan Catatan"}
+      </button>
+    </form>
+  );
+}
+
+interface ItemChatReplyFormProps {
+  itemCode: string;
+}
+
+export function ItemChatReplyForm({ itemCode }: ItemChatReplyFormProps) {
+  const [isPending, startTransition] = useTransition();
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!body.trim()) return;
+    setError(null);
+    setSuccess(false);
+
+    const formData = new FormData();
+    formData.set("item_code", itemCode);
+    formData.set("body", body.trim());
+
+    startTransition(async () => {
+      const res = await sendChatMessageAction(formData);
+      if (!res.ok) {
+        setError(res.error ?? "Gagal mengirim pesan.");
+        return;
+      }
+      setBody("");
+      setSuccess(true);
+    });
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-2 border-t border-neutral-200 pt-3">
+      {error && (
+        <div className="rounded border border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-800">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className="rounded border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs text-emerald-800">
+          Pesan terkirim ke thread item.
+        </div>
+      )}
+      <textarea
+        rows={2}
+        value={body}
+        onChange={(e) => setBody(e.target.value)}
+        required
+        placeholder={`Tulis balasan untuk #${itemCode}...`}
+        className="w-full rounded border border-neutral-300 px-3 py-1.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-500 focus:outline-none"
+      />
+      <button
+        type="submit"
+        disabled={isPending || !body.trim()}
+        className="rounded bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-60"
+      >
+        {isPending ? "Mengirim..." : "Kirim Pesan"}
       </button>
     </form>
   );

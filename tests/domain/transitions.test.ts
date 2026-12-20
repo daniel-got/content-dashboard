@@ -164,7 +164,7 @@ describe("AC-04: handoff_qc asset guardrails", () => {
       makeCtx({
         assets: [
           { kind: "final_video", version: 1, is_current: true, drive_url: DRIVE_VIDEO },
-          { kind: "caption_text", version: 1, is_current: true, drive_url: DRIVE_CAPTION },
+          { kind: "caption_txt", version: 1, is_current: true, drive_url: DRIVE_CAPTION },
         ],
       }),
       { toStatus: "handoff_qc" },
@@ -176,7 +176,7 @@ describe("AC-04: handoff_qc asset guardrails", () => {
       makeCtx({
         assets: [
           { kind: "final_video", version: 1, is_current: true, drive_url: DRIVE_VIDEO },
-          { kind: "caption_text", version: 1, is_current: true, drive_url: DRIVE_CAPTION },
+          { kind: "caption_txt", version: 1, is_current: true, drive_url: DRIVE_CAPTION },
           { kind: "srt", version: 1, is_current: true, drive_url: DRIVE_SRT },
         ],
       }),

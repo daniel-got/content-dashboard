@@ -147,12 +147,12 @@ export function checkHandoffQcAssets(
   }
 
   if (VIDEO_LANES.has(ctx.item.lane_code)) {
-    const caption = getCurrentAsset(ctx.assets, "caption_text");
+    const caption = getCurrentAsset(ctx.assets, "caption_txt");
     if (!caption) {
       return {
         code: "MISSING_CAPTION_TEXT",
         message:
-          "Lane video wajib memiliki aset Drive caption_text aktif sebelum masuk handoff_qc.",
+          "Lane video wajib memiliki aset Drive caption_txt aktif sebelum masuk handoff_qc.",
         details: { laneCode: ctx.item.lane_code },
       };
     }

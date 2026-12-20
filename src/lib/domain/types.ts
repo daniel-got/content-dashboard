@@ -34,7 +34,7 @@ export const ASSET_KINDS = [
   "working_project",
   "final_video",
   "cover",
-  "caption_text",
+  "caption_txt",
   "srt",
   "svg_vector",
   "proof_screenshot",

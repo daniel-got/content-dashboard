@@ -8,6 +8,7 @@ import {
   StatusBadge,
 } from "@/components/StatusBadge";
 import { requireActor } from "@/lib/auth/session";
+import { getItemThread } from "@/lib/chat/service";
 import {
   ALLOWED_TRANSITIONS,
   type ItemStatus,
@@ -23,6 +24,7 @@ import {
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
   AddNoteForm,
+  ItemChatReplyForm,
   TransitionControls,
   type TransitionOption,
 } from "./ItemDetailForms";
@@ -74,6 +76,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
     notesRes,
     activityRes,
     peopleRes,
+    chatThread,
   ] = await Promise.all([
     supabase
       .from("lanes")
@@ -124,6 +127,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
       .order("created_at", { ascending: false })
       .limit(50),
     supabase.from("people").select("id, name"),
+    getItemThread(supabase, item.id as string),
   ]);
 
   const peopleMap = new Map<string, string>(
@@ -641,6 +645,59 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                   ))}
                 </ul>
               )}
+            </section>
+
+            {/* Diskusi */}
+            <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold text-neutral-900">
+                  Diskusi
+                </h2>
+                <Link
+                  href="/chat"
+                  className="text-xs font-medium text-blue-700 hover:underline"
+                >
+                  Buka Chat →
+                </Link>
+              </div>
+              <div className="mt-3 space-y-3">
+                {chatThread.length === 0 ? (
+                  <p className="text-sm text-neutral-500">
+                    Belum ada pesan diskusi untuk item ini.
+                  </p>
+                ) : (
+                  <ul className="space-y-2 text-sm">
+                    {chatThread.map((msg) => {
+                      const author = (
+                        msg as unknown as { people?: { name?: string } | null }
+                      ).people;
+                      return (
+                        <li
+                          key={msg.id as string}
+                          className={`rounded border p-2.5 ${
+                            author?.name
+                              ? "border-neutral-200 bg-neutral-50"
+                              : "border-sky-200 bg-sky-50"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs text-neutral-500">
+                            <span className="font-medium text-neutral-800">
+                              {author?.name ?? "Sistem"}
+                            </span>
+                            <span>
+                              {formatWib(msg.created_at as string | null)}
+                            </span>
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap text-xs text-neutral-800">
+                            {msg.body as string}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <ItemChatReplyForm itemCode={item.code as string} />
+              </div>
             </section>
           </div>
         </div>
