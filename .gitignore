@@ -15,6 +15,9 @@ coverage/
 # spec pack
 .spec-pack/
 
+# supabase local state
+supabase/.temp/
+
 # misc
 .DS_Store
 *.tsbuildinfo

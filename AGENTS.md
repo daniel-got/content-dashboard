@@ -31,6 +31,8 @@ Instructions for coding agents working on this repository. The authoritative con
 ## MVP Scope Reminder
 
 - **Must (M-01..M-18):** Auth & roles, lane/people/account seed, item CRUD & prefix code generator, state machine & guardrails + `activity_log`, assignments/owner/next action, versioned Drive assets, publications & submissions anti-duplicate, QC inbox, Dashboard Hari Ini, per-person queue, item list/detail/board/campaigns, Admin panel, `/api/v1` with idempotency & optimistic locking (`version` → `409`), CSV import (dry-run + commit + report) & CSV export, demo seed data, and automated guardrail tests (AC-03..AC-08, AC-11..AC-13).
+- **Agent Chat (M4.5):** Inter-actor Agent Chat menu is scoped as milestone **M4.5** (per `06_AGENT_CHAT_ADDENDUM.md`). Do NOT implement it in M1.
+- **Actor UI accounts (`FR-ROLE-04`, `AC-16`):** All six actors each have an **invite-only** Supabase Auth UI login account to access the system from their cloud browser. Account provisioning awaits invite emails from the owner in M3 — never fabricate actor emails or passwords.
 - **Won't (§2.3 — forbidden without approval):** Auto-publish/auto-submit, video hosting/streaming, Drive API, Google Sheets API, notifications, automated views/earnings tracking, native mobile app, multi-tenant.
 
 ## Agent skills
