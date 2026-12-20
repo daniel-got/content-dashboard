@@ -7,7 +7,10 @@ import { parseCsv, serializeCsv } from "../../src/lib/csv/format";
 import {
   commitCsvImport,
   extractNextAction,
+  findHeaderRowIndex,
+  hasQcPassEvidence,
   inferPlatformAndHandle,
+  normalizeOwnerName,
   planCsvImport,
 } from "../../src/lib/csv/import";
 
@@ -69,6 +72,23 @@ describe("M5 CSV format & parser unit tests", () => {
       platform: null,
       handle: null,
     });
+  });
+
+  it("detects real header row starting with ID (skipping banner rows)", () => {
+    expect(findHeaderRowIndex([["Banner 1"], ["Banner 2"], ["ID", "Title"]])).toBe(2);
+    expect(findHeaderRowIndex([["Banner 1"], ["Banner 2"], ["Note"], ["ID", "Campaign"]])).toBe(3);
+  });
+
+  it("normalizes owner names and detects QC PASS Kipli evidence", () => {
+    expect(normalizeOwnerName("Kuplu (publisher/submitter A+B)")).toBe("Kuplu");
+    expect(normalizeOwnerName("User manual (temporary)")).toBe("Isnt");
+    expect(normalizeOwnerName("Pengguna (manual)")).toBe("Isnt");
+    expect(normalizeOwnerName("-")).toBeNull();
+    expect(normalizeOwnerName("")).toBeNull();
+
+    expect(hasQcPassEvidence("QC PASS Kipli (v6)", "")).toBe(true);
+    expect(hasQcPassEvidence("", "Catatan: QC PASS Kipli 16 Des")).toBe(true);
+    expect(hasQcPassEvidence("Kipli", "Belum dicek")).toBe(false);
   });
 });
 

@@ -140,6 +140,43 @@ export function inferPlatformAndHandle(rawUrl: string): {
   return { platform: null, handle: null };
 }
 
+/**
+ * Normalizes owner label from Google Sheet cells:
+ * - strips parenthetical notes: "Kuplu (publisher/submitter A+B)" -> "Kuplu"
+ * - maps "User manual (temporary)" / "Pengguna (manual)" -> "Isnt"
+ * - maps "-" or empty -> null
+ */
+export function normalizeOwnerName(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "-") return null;
+  if (/^(user manual|pengguna\s*\(manual\))/i.test(trimmed)) return "Isnt";
+  const withoutParen = trimmed.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  if (!withoutParen || withoutParen === "-") return null;
+  return withoutParen;
+}
+
+/**
+ * Detects the first row whose first cell is "ID" (case-insensitive).
+ * Skips Google Sheet banner/description rows before the real header.
+ */
+export function findHeaderRowIndex(grid: string[][]): number {
+  for (let i = 0; i < grid.length; i++) {
+    const first = (grid[i]?.[0] ?? "").trim().toUpperCase();
+    if (first === "ID") return i;
+  }
+  return 0;
+}
+
+/**
+ * Detects explicit QC PASS evidence from the QC column or Notes text.
+ */
+export function hasQcPassEvidence(qcCell: string, notesCell: string): boolean {
+  if (/^(true|1|yes|pass|lulus)$/i.test(qcCell.trim())) return true;
+  if (/qc\s+pass\s+kipli/i.test(qcCell)) return true;
+  if (/qc\s+pass\s+kipli/i.test(notesCell)) return true;
+  return false;
+}
+
 function mapRawStatus(
   rawStatus: string,
   hasQcPass: boolean,
@@ -152,8 +189,11 @@ function mapRawStatus(
       : { status: "draft", reviewNote: null };
   }
 
-  if (s === "dropped" || s === "drop" || s === "cancelled" || s === "canceled") {
+  if (s === "dropped" || s === "drop" || s === "cancelled" || s === "canceled" || s === "rejected") {
     return { status: "dropped", reviewNote: null };
+  }
+  if (s === "finished" || s === "done" || s === "selesai") {
+    return { status: "finished", reviewNote: null };
   }
 
   if (isLanePaused) {
@@ -165,6 +205,7 @@ function mapRawStatus(
 
   if (
     s === "ready_to_publish" ||
+    s === "ready_to_upload" ||
     s === "ready" ||
     s === "siap_publish" ||
     s === "siap_tayang"
@@ -173,7 +214,7 @@ function mapRawStatus(
       return {
         status: "handoff_qc",
         reviewNote:
-          'Status "Ready to Publish" tanpa bukti QC PASS diturunkan ke handoff_qc.',
+          `Status "${rawStatus}" tanpa bukti QC PASS Kipli diturunkan ke handoff_qc.`,
       };
     }
     return { status: "ready_to_publish", reviewNote: null };
@@ -200,7 +241,10 @@ function mapRawStatus(
   if (allowed.has(s)) {
     return { status: s, reviewNote: null };
   }
-  if (s === "in_progress" || s === "in_production" || s === "producing" || s === "editing") {
+  if (s === "plan" || s === "planned") {
+    return { status: "intake", reviewNote: null };
+  }
+  if (s === "in_progress" || s === "in_production" || s === "producing" || s === "editing" || s === "on_making") {
     return { status: "production", reviewNote: null };
   }
   if (s === "qc" || s === "review" || s === "waiting_qc") {
@@ -252,14 +296,15 @@ export async function planCsvImport(
     };
   }
 
+  const headerRowIdx = findHeaderRowIndex(grid);
   const headerIndex = new Map<string, number>();
-  grid[0].forEach((h, i) => headerIndex.set(normalizeHeader(h), i));
+  grid[headerRowIdx].forEach((h, i) => headerIndex.set(normalizeHeader(h), i));
 
   const [lanesRes, existingItemsRes, campaignsRes, peopleRes, accountsRes] =
     await Promise.all([
       supabase.from("lanes").select("code, is_paused"),
       supabase.from("items").select("id, code, campaign_id, variant"),
-      supabase.from("campaigns").select("id, name, requires_product_link"),
+      supabase.from("campaigns").select("id, title, requires_product_link"),
       supabase.from("people").select("id, name"),
       supabase.from("accounts").select("id, platform, handle, is_active"),
     ]);
@@ -282,7 +327,7 @@ export async function planCsvImport(
 
   const campaignByName = new Map(
     (campaignsRes.data ?? []).map((c) => [
-      (c.name as string).trim().toLowerCase(),
+      (c.title as string).trim().toLowerCase(),
       c,
     ]),
   );
@@ -307,14 +352,24 @@ export async function planCsvImport(
   const batchVariantAByCampaign = new Map<string, string>();
 
   const defaultLane = sourceTab.trim().toUpperCase();
-  const dataRows = grid.slice(1);
+  const dataRows = grid.slice(headerRowIdx + 1);
 
   for (let i = 0; i < dataRows.length; i++) {
     const row = dataRows[i];
-    const rowNumber = i + 2;
+    const rowNumber = headerRowIdx + i + 2;
 
     const rawCode = getCell(row, headerIndex, ["kode", "code", "id", "item_code"]);
-    const title = getCell(row, headerIndex, ["judul", "title", "content_title", "name"]);
+    const title = getCell(row, headerIndex, [
+      "judul",
+      "title",
+      "title_hook",
+      "title_moment",
+      "working_title_concept",
+      "film",
+      "content_title",
+      "campaign",
+      "name",
+    ]);
 
     if (!rawCode || !title) {
       skipped.push({
@@ -359,8 +414,14 @@ export async function planCsvImport(
 
     const isPaused = lanePaused.get(laneCode) ?? false;
     const rawStatus = getCell(row, headerIndex, ["status"]);
-    const qcProof = getCell(row, headerIndex, ["qc_pass", "qc_status", "bukti_qc"]);
-    const hasQcPass = /^(true|1|yes|pass|lulus)$/i.test(qcProof);
+    const legacyNotesRaw = getCell(row, headerIndex, [
+      "catatan",
+      "notes",
+      "notes_next_action",
+      "legacy_notes",
+    ]);
+    const qcProof = getCell(row, headerIndex, ["qc", "qc_pass", "qc_status", "bukti_qc"]);
+    const hasQcPass = hasQcPassEvidence(qcProof, legacyNotesRaw);
     const { status, reviewNote } = mapRawStatus(rawStatus, hasQcPass, isPaused);
     const itemNotes: string[] = [];
     if (reviewNote) {
@@ -375,9 +436,10 @@ export async function planCsvImport(
     const campaignId = matchedCampaign ? (matchedCampaign.id as string) : null;
     const requiresProductLink = Boolean(matchedCampaign?.requires_product_link);
 
-    const rawOwner = getCell(row, headerIndex, ["owner", "pic", "current_owner"]);
-    let ownerId: string | null = rawOwner
-      ? (personByName.get(rawOwner.toLowerCase()) ?? null)
+    const rawOwner = getCell(row, headerIndex, ["current_owner", "owner", "pic"]);
+    const normalizedOwner = normalizeOwnerName(rawOwner);
+    let ownerId: string | null = normalizedOwner
+      ? (personByName.get(normalizedOwner.toLowerCase()) ?? null)
       : null;
 
     if (requiresProductLink && ownerId) {
@@ -385,7 +447,7 @@ export async function planCsvImport(
       const msg = `Campaign "${campaignNameRaw}" memerlukan product link — owner dikosongkan dan item tidak bisa di-assign.`;
       manualReview.push({ rowNumber, code, reason: msg });
       itemNotes.push(msg);
-    } else if (rawOwner && !ownerId) {
+    } else if (normalizedOwner && !ownerId) {
       manualReview.push({
         rowNumber,
         code,
@@ -414,7 +476,7 @@ export async function planCsvImport(
       }
     }
 
-    const legacyNotes = getCell(row, headerIndex, ["catatan", "notes", "legacy_notes"]) || null;
+    const legacyNotes = legacyNotesRaw || null;
     const nextAction = legacyNotes ? extractNextAction(legacyNotes) : null;
     const driveFolderUrl =
       getCell(row, headerIndex, ["drive_folder", "drive_folder_url", "folder_drive"]) || null;
