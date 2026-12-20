@@ -633,22 +633,35 @@ export async function commitCsvImport(
       }
     }
 
+    const insertPayload: Record<string, unknown> = {
+      code: item.code,
+      lane_code: item.laneCode,
+      campaign_id: item.campaignId,
+      title: item.title,
+      status: item.status,
+      priority: item.priority,
+      variant: item.variant,
+      parent_item_id: parentItemId,
+      current_owner_id: item.ownerId,
+      next_action: item.nextAction,
+      drive_folder_url: item.driveFolderUrl,
+      legacy_notes: item.legacyNotes,
+    };
+    if (item.status === "blocked") {
+      insertPayload.blocked_reason =
+        (item.legacyNotes ?? "").slice(0, 300) ||
+        `Diimpor dari CSV dengan status ${item.originalStatus || "blocked"}`;
+      insertPayload.blocked_owner_id = item.ownerId ?? actorPersonId;
+    }
+    if (item.status === "dropped") {
+      insertPayload.dropped_reason =
+        (item.legacyNotes ?? "").slice(0, 300) ||
+        `Diimpor dari CSV dengan status ${item.originalStatus || "dropped"}`;
+    }
+
     const { data: inserted, error } = await supabase
       .from("items")
-      .insert({
-        code: item.code,
-        lane_code: item.laneCode,
-        campaign_id: item.campaignId,
-        title: item.title,
-        status: item.status,
-        priority: item.priority,
-        variant: item.variant,
-        parent_item_id: parentItemId,
-        current_owner_id: item.ownerId,
-        next_action: item.nextAction,
-        drive_folder_url: item.driveFolderUrl,
-        legacy_notes: item.legacyNotes,
-      })
+      .insert(insertPayload)
       .select("id, code")
       .single();
 
