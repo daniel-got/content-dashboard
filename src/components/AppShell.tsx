@@ -74,6 +74,12 @@ export function AppShell({ actor, children }: AppShellProps) {
               >
                 Chat
               </Link>
+              <Link
+                href="/tokens"
+                className="rounded px-2.5 py-1.5 font-medium text-neutral-700 hover:bg-neutral-100"
+              >
+                Token Saya
+              </Link>
             </nav>
           </div>
 
