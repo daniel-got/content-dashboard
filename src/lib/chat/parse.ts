@@ -12,16 +12,18 @@ export interface ResolvedMentions {
 }
 
 /**
- * Parse @Nama (letters, digits, _, -) and #KODE ([A-Za-z]{2,4}-[0-9]+) from message body.
+ * Parse @Nama / @handle (letters, digits, ., _, -) and #KODE ([A-Za-z]{2,4}-[0-9]+)
+ * from message body. Trailing periods (e.g. "@Isnt.") are stripped.
  */
 export function extractMentions(body: string): ExtractedMentions {
   const personNames = new Set<string>();
   const itemCodes = new Set<string>();
 
-  const personRegex = /(?:^|[\s(])@([A-Za-z0-9_-]+)/g;
+  const personRegex = /(?:^|[\s(])@([A-Za-z0-9._-]+)/g;
   let match: RegExpExecArray | null;
   while ((match = personRegex.exec(body)) !== null) {
-    if (match[1]) personNames.add(match[1]);
+    const token = match[1]?.replace(/\.+$/, "");
+    if (token) personNames.add(token);
   }
 
   const itemRegex = /(?:^|[\s(])#([A-Za-z]{2,4}-\d+)/g;
@@ -35,9 +37,50 @@ export function extractMentions(body: string): ExtractedMentions {
   };
 }
 
+function isAccountHandlePattern(token: string): boolean {
+  return token.includes(".") || token.includes("_");
+}
+
+function levenshtein(a: string, b: string): number {
+  const m = a.length;
+  const n = b.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, (_, i) =>
+    Array.from({ length: n + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)),
+  );
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      dp[i][j] =
+        a[i - 1] === b[j - 1]
+          ? dp[i - 1][j - 1]
+          : 1 + Math.min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1]);
+    }
+  }
+  return dp[m][n];
+}
+
+export function suggestClosestActors(
+  unknown: string,
+  activeNames: string[],
+): string[] {
+  const target = unknown.toLowerCase();
+  const scored = activeNames
+    .map((name) => {
+      const lower = name.toLowerCase();
+      const distance = levenshtein(target, lower);
+      const maxDist = Math.max(2, Math.floor(Math.max(target.length, lower.length) * 0.4));
+      return { name, distance, maxDist };
+    })
+    .filter((entry) => entry.distance <= entry.maxDist)
+    .sort((a, b) => a.distance - b.distance);
+
+  return scored.slice(0, 3).map((entry) => entry.name);
+}
+
 /**
- * Strictly validate every @Nama against active `public.people` and every #KODE
- * against `public.items.code`. Throws ApiError(422) for any unknown reference.
+ * Validate every @Nama against active `public.people` and every #KODE against
+ * `public.items.code`. Tokens that look like account handles (contain `.` or `_`)
+ * or match `public.accounts.handle` are treated as plain text instead of errors.
+ * Throws ApiError(422) for unknown actor mentions (with closest-name suggestions).
  */
 export async function resolveAndValidateMentions(
   supabase: SupabaseClient,
@@ -57,19 +100,53 @@ export async function resolveAndValidateMentions(
       throw new ApiError(500, "DB_QUERY_ERROR", "Gagal memvalidasi mention aktor.");
     }
 
+    const activeNames = (people ?? []).map((p) => p.name as string);
     const byLower = new Map(
       (people ?? []).map((p) => [(p.name as string).toLowerCase(), p.id as string]),
     );
 
-    const unknownNames = personNames.filter(
+    const notActors = personNames.filter(
       (name) => !byLower.has(name.toLowerCase()),
     );
+    const handleCandidates = notActors.filter(
+      (name) => !isAccountHandlePattern(name),
+    );
+
+    const accountHandles = new Set<string>();
+    if (handleCandidates.length > 0) {
+      const { data: accounts, error: accErr } = await supabase
+        .from("accounts")
+        .select("handle");
+
+      if (accErr) {
+        throw new ApiError(500, "DB_QUERY_ERROR", "Gagal memvalidasi handle akun.");
+      }
+
+      for (const acc of accounts ?? []) {
+        const raw = (acc.handle as string | null) ?? "";
+        const normalized = raw.trim().replace(/^@/, "").toLowerCase();
+        if (normalized) accountHandles.add(normalized);
+      }
+    }
+
+    const unknownNames = handleCandidates.filter(
+      (name) => !accountHandles.has(name.toLowerCase()),
+    );
     if (unknownNames.length > 0) {
+      const suggestions: Record<string, string[]> = {};
+      const parts = unknownNames.map((name) => {
+        const matches = suggestClosestActors(name, activeNames);
+        if (matches.length > 0) {
+          suggestions[name] = matches;
+          return `@${name} (mungkin maksud Anda: ${matches.map((m) => `@${m}`).join(", ")})`;
+        }
+        return `@${name}`;
+      });
       throw new ApiError(
         422,
         "UNKNOWN_MENTION_PERSON",
-        `Mention aktor tidak dikenal atau tidak aktif: ${unknownNames.map((n) => `@${n}`).join(", ")}.`,
-        { unknown: unknownNames },
+        `Mention aktor tidak dikenal atau tidak aktif: ${parts.join(", ")}.`,
+        { unknown: unknownNames, suggestions },
       );
     }
 
