@@ -115,15 +115,15 @@ export function inferPlatformAndHandle(rawUrl: string): {
       parts[0] && !["p", "reel", "reels", "stories", "tv"].includes(parts[0])
         ? parts[0].replace(/^@/, "")
         : null;
-    return { platform: "ig", handle: candidate };
+    return { platform: "instagram", handle: candidate };
   }
   if (host.includes("tiktok.com")) {
     const at = parts.find((p) => p.startsWith("@"));
-    return { platform: "tt", handle: at ? at.slice(1) : null };
+    return { platform: "tiktok", handle: at ? at.slice(1) : null };
   }
   if (host.includes("youtube.com") || host === "youtu.be") {
     const at = parts.find((p) => p.startsWith("@"));
-    return { platform: "yt", handle: at ? at.slice(1) : null };
+    return { platform: "youtube", handle: at ? at.slice(1) : null };
   }
   if (host.includes("threads.net")) {
     const at = parts.find((p) => p.startsWith("@"));
@@ -138,6 +138,36 @@ export function inferPlatformAndHandle(rawUrl: string): {
   }
 
   return { platform: null, handle: null };
+}
+
+/**
+ * Extracts all https:// URLs from a sheet cell (handles labeled entries like
+ * "YouTube https://..." and pipe/space/newline separators).
+ */
+export function extractUrls(rawCell: string): string[] {
+  const matches = rawCell.match(/https?:\/\/[^\s|,;]+/gi) ?? [];
+  return matches.map((u) => u.replace(/[),.]+$/, ""));
+}
+
+/**
+ * Deterministic lane-context fallback handle for URLs without a handle
+ * (e.g., YouTube Shorts or Instagram Reels).
+ */
+function inferFallbackHandle(
+  laneCode: string,
+  platform: string,
+  variant: "A" | "B" | null,
+): string | null {
+  if (laneCode === "SFE") {
+    if (platform === "youtube") return "danielcalvin8114";
+    if (platform === "tiktok") return "miilaqueza";
+  }
+  if (laneCode === "NC-CD") {
+    if (platform === "youtube") return "animeindoku";
+    if (platform === "instagram") return "noir.corp_";
+    if (platform === "tiktok") return variant === "B" ? "miilaqueza" : "nielsinotniel";
+  }
+  return null;
 }
 
 /**
@@ -448,11 +478,13 @@ export async function planCsvImport(
       manualReview.push({ rowNumber, code, reason: msg });
       itemNotes.push(msg);
     } else if (normalizedOwner && !ownerId) {
-      manualReview.push({
-        rowNumber,
-        code,
-        reason: `Owner "${rawOwner}" tidak cocok dengan tabel people.`,
-      });
+      if (!(laneCode === "MC" && normalizedOwner.toLowerCase() === "ndy")) {
+        manualReview.push({
+          rowNumber,
+          code,
+          reason: `Owner "${rawOwner}" tidak cocok dengan tabel people.`,
+        });
+      }
     }
 
     const variant = mapVariant(getCell(row, headerIndex, ["varian", "variant"]));
@@ -488,24 +520,23 @@ export async function planCsvImport(
     ]);
     const publications: ParsedPublication[] = [];
     if (rawUrls) {
-      const splitUrls = rawUrls
-        .split("|")
-        .map((u) => u.trim())
-        .filter(Boolean);
+      const splitUrls = extractUrls(rawUrls);
       for (const url of splitUrls) {
-        const { platform, handle } = inferPlatformAndHandle(url);
+        const { platform, handle: rawHandle } = inferPlatformAndHandle(url);
         if (!platform) {
           const reason = `URL publikasi tidak dikenali platformnya: ${url}`;
           manualReview.push({ rowNumber, code, reason });
           publications.push({
             url,
             platform: "unknown",
-            accountHandle: handle,
+            accountHandle: rawHandle,
             accountId: null,
             uncertainReason: reason,
           });
           continue;
         }
+        const handle =
+          rawHandle ?? inferFallbackHandle(laneCode, platform, variant);
         const matchedAccountId = handle
           ? (accountByKey.get(`${platform}:${handle.toLowerCase()}`) ?? null)
           : null;

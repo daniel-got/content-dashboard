@@ -64,10 +64,10 @@ describe("M5 CSV format & parser unit tests", () => {
   it("infers platform and handle from common social URLs", () => {
     expect(
       inferPlatformAndHandle("https://www.instagram.com/musecoffee/reel/abc123"),
-    ).toEqual({ platform: "ig", handle: "musecoffee" });
+    ).toEqual({ platform: "instagram", handle: "musecoffee" });
     expect(
       inferPlatformAndHandle("https://www.tiktok.com/@musecoffee/video/12345"),
-    ).toEqual({ platform: "tt", handle: "musecoffee" });
+    ).toEqual({ platform: "tiktok", handle: "musecoffee" });
     expect(inferPlatformAndHandle("https://example.com/unknown")).toEqual({
       platform: null,
       handle: null,
