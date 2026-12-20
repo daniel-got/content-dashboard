@@ -18,6 +18,7 @@ const BOARD_STATUSES = [
   "submitted",
   "reviewing",
   "blocked",
+  "held",
 ] as const;
 
 export default async function BoardPage({

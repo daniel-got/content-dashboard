@@ -43,7 +43,7 @@ export default async function AdminPage() {
       .order("name"),
     supabase
       .from("lanes")
-      .select("code, name, code_prefix, daily_quota, publish_slots, is_paused")
+      .select("code, name, id_prefix, daily_quota, publish_slots, is_paused")
       .order("code"),
     supabase
       .from("accounts")
@@ -224,7 +224,7 @@ export default async function AdminPage() {
                         {lane.name as string}
                       </td>
                       <td className="px-3 py-2 font-mono text-xs text-neutral-600">
-                        {(lane.code_prefix as string | null) ?? "—"}
+                        {(lane.id_prefix as string | null) ?? "—"}
                       </td>
                       <td className="px-3 py-2">
                         <input
