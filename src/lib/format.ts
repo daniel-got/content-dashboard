@@ -19,6 +19,26 @@ export function todayWib(): string {
   return formatInTimeZone(new Date(), WIB_TIMEZONE, "yyyy-MM-dd");
 }
 
+export function toWibDateTimeLocal(iso: string | null | undefined): string {
+  if (!iso) return "";
+  try {
+    return formatInTimeZone(new Date(iso), WIB_TIMEZONE, "yyyy-MM-dd'T'HH:mm");
+  } catch {
+    return "";
+  }
+}
+
+export function fromWibDateTimeLocal(
+  value: string | null | undefined,
+): string | null {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return null;
+  const withSeconds = trimmed.length === 16 ? `${trimmed}:00` : trimmed;
+  const date = new Date(`${withSeconds}+07:00`);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
 const NON_OVERDUE_STATUSES = new Set<string>([
   "published",
   "submitted",

@@ -11,6 +11,7 @@ import { requireActor } from "@/lib/auth/session";
 import { getItemThread } from "@/lib/chat/service";
 import {
   ALLOWED_TRANSITIONS,
+  canRolePatchItem,
   type ItemStatus,
   type TransitionAssetRef,
   type TransitionContext,
@@ -20,6 +21,7 @@ import {
   formatWib,
   getStatusLabel,
   isItemOverdue,
+  toWibDateTimeLocal,
 } from "@/lib/format";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
@@ -28,6 +30,7 @@ import {
   TransitionControls,
   type TransitionOption,
 } from "./ItemDetailForms";
+import { ItemEditForm } from "./ItemEditForm";
 
 interface ItemDetailPageProps {
   params: Promise<{ code: string }>;
@@ -127,7 +130,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
       .eq("item_id", item.id)
       .order("created_at", { ascending: false })
       .limit(50),
-    supabase.from("people").select("id, name"),
+    supabase.from("people").select("id, name, is_active").order("name", { ascending: true }),
     item.parent_item_id
       ? supabase
           .from("items")
@@ -143,6 +146,12 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
   const peopleMap = new Map<string, string>(
     (peopleRes.data ?? []).map((p) => [p.id as string, p.name as string]),
   );
+
+  const activePeople = (peopleRes.data ?? [])
+    .filter((p) => p.is_active !== false)
+    .map((p) => ({ id: p.id as string, name: p.name as string }));
+
+  const canEdit = canRolePatchItem(actor.system_role);
 
   const hasPublisherAssigned = (assignmentsRes.data ?? []).some(
     (a) => a.role_in_item === "publisher",
@@ -337,6 +346,31 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
               </dd>
             </div>
           </dl>
+
+          {canEdit && (
+            <ItemEditForm
+              item={{
+                id: item.id as string,
+                code: item.code as string,
+                version: item.version as number,
+                title: (item.title as string) ?? "",
+                angle_hook: (item.angle_hook as string | null) ?? null,
+                brief_text: (item.brief_text as string | null) ?? null,
+                caption_text: (item.caption_text as string | null) ?? null,
+                current_owner_id: (item.current_owner_id as string | null) ?? null,
+                scheduled_publish_at_wib: toWibDateTimeLocal(
+                  item.scheduled_publish_at as string | null,
+                ),
+                internal_deadline_at_wib: toWibDateTimeLocal(
+                  item.internal_deadline_at as string | null,
+                ),
+                target_date: (item.target_date as string | null) ?? null,
+                priority: (item.priority as string | null) ?? null,
+                next_action: (item.next_action as string | null) ?? null,
+              }}
+              people={activePeople}
+            />
+          )}
         </section>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

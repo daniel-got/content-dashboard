@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   executeTransition,
+  validateItemPatch,
   type ItemStatus,
   type QcDecision,
   type TransitionAssetRef,
@@ -11,6 +12,7 @@ import {
 } from "@/lib/domain";
 import { emitTransitionSystemMessages } from "@/lib/chat/service";
 import { requireActor } from "@/lib/auth/session";
+import { fromWibDateTimeLocal } from "@/lib/format";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { createSsrSupabaseClient } from "@/lib/supabase/ssr";
 
@@ -218,6 +220,138 @@ export async function addNoteAction(formData: FormData): Promise<ActionResult> {
     return { ok: false, error: `Gagal menyimpan catatan: ${error.message}` };
   }
 
+  if (itemCode) revalidatePath(`/items/${itemCode}`);
+  return { ok: true };
+}
+
+export async function editItemAction(formData: FormData): Promise<ActionResult> {
+  const actor = await requireActor();
+  const supabase = createServiceRoleClient();
+
+  const itemId = String(formData.get("item_id") ?? "").trim();
+  const itemCode = String(formData.get("item_code") ?? "").trim();
+  const versionRaw = formData.get("version");
+  const expectedVersion = versionRaw ? Number(versionRaw) : NaN;
+
+  if (!itemId) {
+    return { ok: false, error: "ID item tidak valid." };
+  }
+
+  const { data: item, error: itemErr } = await supabase
+    .from("items")
+    .select("*")
+    .eq("id", itemId)
+    .maybeSingle();
+
+  if (itemErr || !item) {
+    return { ok: false, error: "Item tidak ditemukan." };
+  }
+
+  const [laneRes, campaignRes] = await Promise.all([
+    supabase
+      .from("lanes")
+      .select("code, is_paused")
+      .eq("code", item.lane_code)
+      .maybeSingle(),
+    item.campaign_id
+      ? supabase
+          .from("campaigns")
+          .select("id, requires_product_link")
+          .eq("id", item.campaign_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+
+  const body: Record<string, unknown> = {
+    version: expectedVersion,
+    title: String(formData.get("title") ?? "").trim(),
+    angle_hook: String(formData.get("angle_hook") ?? "").trim() || null,
+    brief_text: String(formData.get("brief_text") ?? "").trim() || null,
+    caption_text: String(formData.get("caption_text") ?? "").trim() || null,
+    current_owner_id: String(formData.get("current_owner_id") ?? "").trim() || null,
+    scheduled_publish_at: fromWibDateTimeLocal(
+      String(formData.get("scheduled_publish_at") ?? ""),
+    ),
+    internal_deadline_at: fromWibDateTimeLocal(
+      String(formData.get("internal_deadline_at") ?? ""),
+    ),
+    target_date: String(formData.get("target_date") ?? "").trim() || null,
+    priority: String(formData.get("priority") ?? "").trim() || null,
+    next_action: String(formData.get("next_action") ?? "").trim() || null,
+  };
+
+  if (!body.title) {
+    return { ok: false, error: "Judul item wajib diisi." };
+  }
+
+  const validation = validateItemPatch(
+    {
+      item: {
+        ...item,
+        status: item.status as ItemStatus,
+      },
+      actorRole: actor.system_role,
+      lane: laneRes.data ?? {
+        code: item.lane_code as string,
+        is_paused: item.lane_code === "MC",
+      },
+      campaign: campaignRes.data
+        ? {
+            id: campaignRes.data.id as string,
+            requires_product_link: Boolean(
+              campaignRes.data.requires_product_link,
+            ),
+          }
+        : null,
+    },
+    body,
+  );
+
+  if (!validation.ok) {
+    return { ok: false, error: validation.error.message };
+  }
+
+  if (validation.value.diffs.length === 0) {
+    return { ok: true };
+  }
+
+  const { error: rpcErr } = await supabase.rpc("patch_item_atomic", {
+    p_item_id: item.id,
+    p_expected_version: validation.value.expectedVersion,
+    p_fields: validation.value.fields,
+    p_actor_person_id: actor.id,
+    p_actor_label: actor.name,
+  });
+
+  if (rpcErr) {
+    if (
+      rpcErr.code === "40001" ||
+      rpcErr.message.includes("VERSION_CONFLICT")
+    ) {
+      return {
+        ok: false,
+        error:
+          "Item telah diubah oleh pengguna lain. Muat ulang halaman lalu coba lagi.",
+      };
+    }
+    if (
+      rpcErr.message.includes("LANE_PAUSED") ||
+      rpcErr.message.includes("VARIANT_B_INCOMPLETE") ||
+      rpcErr.message.includes("PRODUCT_LINK_CAMPAIGN_BLOCKED")
+    ) {
+      return {
+        ok: false,
+        error: `Perubahan ditolak oleh aturan sistem: ${rpcErr.message}`,
+      };
+    }
+    return {
+      ok: false,
+      error: `Gagal memperbarui item: ${rpcErr.message}`,
+    };
+  }
+
+  revalidatePath("/");
+  revalidatePath("/items");
   if (itemCode) revalidatePath(`/items/${itemCode}`);
   return { ok: true };
 }
