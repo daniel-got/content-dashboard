@@ -54,17 +54,93 @@ Lihat `.env.example` (jangan commit nilai asli):
 
 ## Contoh API `/api/v1`
 
-> *Placeholder — akan dilengkapi pada milestone **M2 (API agent)**.*
+Semua endpoint `/api/v1/*` menggunakan header `Authorization: Bearer <TOKEN>`.
+Endpoint mutasi menerima header `Idempotency-Key` agar aman diulang.
 
-Endpoint yang direncanakan:
-- `GET /api/v1/items`
-- `GET /api/v1/items/:code`
-- `POST /api/v1/items`
-- `PATCH /api/v1/items/:code` (wajib kirim `version`, konflik → `409`)
-- `POST /api/v1/items/:code/transition` (mendukung header `Idempotency-Key`)
-- `GET /api/v1/queues/:personName`
-- `GET /api/v1/dashboard/today`
-- `GET /api/v1/export/items.csv`
+> **Catatan:** `GET /api/v1/export/items.csv` masuk milestone **M5** (belum diimplementasikan di M2).
+
+### Membuat dan Mencabut Token Agent (Dev)
+
+Token mentah hanya ditampilkan **sekali** saat dibuat. Jangan pernah commit, log, atau tempel token mentah ke chat/laporan.
+
+```bash
+# Buat token baru (baca saja atau tulis antrean sendiri)
+node scripts/agent-token.mjs create --person Kipli --name "kipli-dev" --scopes read,write:all
+
+# Cabut token
+node scripts/agent-token.mjs revoke --id <TOKEN_UUID>
+```
+
+### Contoh `curl`
+
+Ganti `<TOKEN>` dengan token dev Anda dan sesuaikan `APP_BASE_URL` (default `http://localhost:3000`).
+
+```bash
+# 1. Daftar item (filter opsional)
+curl -H "Authorization: Bearer <TOKEN>" \
+  "http://localhost:3000/api/v1/items?lane=CD&status=handoff_qc"
+
+# 2. Detail item
+curl -H "Authorization: Bearer <TOKEN>" \
+  "http://localhost:3000/api/v1/items/CD-001"
+
+# 3. Buat item baru (scope: write:all)
+curl -X POST "http://localhost:3000/api/v1/items" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-cd-001" \
+  -d '{"lane_code":"CD","title":"Contoh Clip Baru","priority":"normal"}'
+
+# 4. Update field non-status (wajib kirim version; konflik -> 409)
+curl -X PATCH "http://localhost:3000/api/v1/items/CD-001" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: patch-cd-001-v1" \
+  -d '{"version":1,"caption_text":"Caption posting final"}'
+
+# 5. Transisi status (sesuai state machine §7.2)
+curl -X POST "http://localhost:3000/api/v1/items/CD-001/transition" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: tr-cd-001-qc" \
+  -d '{"to":"handoff_qc","note":"Asset final sudah di Drive"}'
+
+# 6. Daftarkan asset Drive baru (versi naik otomatis)
+curl -X POST "http://localhost:3000/api/v1/items/CD-001/assets" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: asset-cd-001-v1" \
+  -d '{"kind":"final_video","drive_url":"https://drive.google.com/file/d/EXAMPLE_ID/view"}'
+
+# 7. Catat URL publikasi per platform/akun
+curl -X POST "http://localhost:3000/api/v1/items/CD-001/publications" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: pub-cd-001-tt" \
+  -d '{"platform":"tiktok","account_id":"<ACCOUNT_UUID>","published_url":"https://www.tiktok.com/@miilaqueza/video/1234567890"}'
+
+# 8. Catat submission campaign
+curl -X POST "http://localhost:3000/api/v1/items/CD-001/submissions" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: sub-cd-001" \
+  -d '{"campaign_id":"<CAMPAIGN_UUID>","review_status":"pending"}'
+
+# 9. Tambah catatan terstruktur
+curl -X POST "http://localhost:3000/api/v1/items/CD-001/notes" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: note-cd-001" \
+  -d '{"note_type":"next_action","body":"Kipli cek QC sebelum jam 16.00 WIB"}'
+
+# 10. Antrean aktif per orang
+curl -H "Authorization: Bearer <TOKEN>" \
+  "http://localhost:3000/api/v1/queues/Kuplu"
+
+# 11. Ringkasan Dashboard Hari Ini
+curl -H "Authorization: Bearer <TOKEN>" \
+  "http://localhost:3000/api/v1/dashboard/today?date=2026-12-20"
+```
 
 ## Keputusan teknis
 
@@ -76,5 +152,9 @@ Endpoint yang direncanakan:
 - **Pemisahan seed:** `supabase/seed.sql` hanya berisi konfigurasi awal (8 lane, 6 orang, 8 akun). Data demo M-17 dipisahkan ke `supabase/seed_demo.sql` dan tidak pernah dijalankan di produksi.
 - **Atomicity M1:** Diimplementasikan lewat migration `supabase/migrations/0002_domain_rpc.sql` (Postgres RPC dengan `SELECT ... FOR UPDATE`, `pg_advisory_xact_lock` per prefix untuk generator kode item, dan penulisan `activity_log` + `qc_reviews` / `publications` / `submissions` dalam satu transaksi Postgres yang sama), bukan panggilan `supabase-js` berurutan.
 - **Explicit grants (`0003_service_role_grants.sql`):** Proyek Supabase cloud ini menonaktifkan default table grants di schema `public`, sehingga `supabase/migrations/0003_service_role_grants.sql` memberikan hak akses eksplisit ke `service_role` (server-only) dan `SELECT` pada 12 tabel operasional ke `authenticated` (dibatasi RLS). `anon` tetap tanpa hak akses.
+- **API Agent M2:**
+  - Auth token disimpan sebagai hash SHA-256 di `agent_tokens.token_hash`, dikirim via `Authorization: Bearer <TOKEN>`, dengan pengecekan `revoked_at` dan pembaruan `last_used_at`.
+  - Idempotency menggunakan header `Idempotency-Key` yang disimpan di `idempotency_keys` bersama hash request di `response_body._req_hash` (tanpa mengubah skema tabel).
+  - Migration `supabase/migrations/0004_api_helpers.sql` menambahkan RPC atomik `patch_item_atomic` (whitelist field non-status + optimistic locking `version` + `activity_log`) dan `add_item_note_atomic`.
 - **Agent Chat (M4.5):** Menu Agent Chat antar-aktor masuk sebagai milestone **M4.5** (berdasarkan `06_AGENT_CHAT_ADDENDUM.md`) dan tidak dikerjakan di M1.
 - **Akun login aktor (`FR-ROLE-04`, `AC-16`):** Keenam aktor masing-masing memiliki akun login UI Supabase Auth **invite-only** agar dapat membuka sistem dari cloud browser mereka. Provisioning akun menunggu email undangan dari pemilik di M3 (tidak mengarang email/password aktor).

@@ -19,7 +19,7 @@ Instructions for coding agents working on this repository. The authoritative con
 6. **Drive-link-only assets:** Videos, captions, SRTs, briefs, covers, and SVGs stay in Google Drive. Never upload, host, or stream media files in Supabase Storage or this app.
 7. **Credentials, tokens, and service role key:**
    - Never store platform passwords, session cookies, or third-party tokens.
-   - Agent API tokens MUST be stored as SHA-256 hashes (`agent_tokens.token_hash`) with minimal scopes (`read`, `write:own-queue`, `write:all`).
+   - Agent API tokens MUST be stored as SHA-256 hashes (`agent_tokens.token_hash`) with minimal scopes (`read`, `write:own-queue`, `write:all`). Raw agent tokens MUST NEVER be logged, committed, or pasted in reports/chat.
    - `SUPABASE_SERVICE_ROLE_KEY` is server-only; never expose it to the browser. Browser uses anon key + RLS.
 8. **Timezones & language:**
    - Store all timestamps as `timestamptz` (UTC). Display and interpret UI date inputs in `Asia/Jakarta` (WIB).
