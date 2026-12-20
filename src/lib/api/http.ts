@@ -91,8 +91,12 @@ export interface HandlerResult {
   body: Record<string, unknown>;
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
- * Wrap a mutating route handler with Idempotency-Key persistence.
+ * Wrap a mutating route handler with claim-first Idempotency-Key persistence.
  * Stores SHA-256(method + pathname + rawBody) in `response_body._req_hash`.
  */
 export async function withIdempotency(
@@ -111,52 +115,82 @@ export async function withIdempotency(
   const pathname = new URL(req.url).pathname;
   const reqHash = hashRequest(req.method, pathname, rawBody);
 
-  const checkExisting = async (): Promise<NextResponse | null> => {
-    const { data: existing } = await supabase
-      .from("idempotency_keys")
-      .select("response_status, response_body")
-      .eq("key", idempotencyKey)
-      .maybeSingle();
+  // Claim the key BEFORE invoking handler() so concurrent duplicates serialize.
+  const { error: claimErr } = await supabase.from("idempotency_keys").insert({
+    key: idempotencyKey,
+    person_id: personId,
+    response_status: 102,
+    response_body: { _req_hash: reqHash, _pending: true },
+  });
 
-    if (!existing) return null;
-
-    const storedBody = existing.response_body as Record<string, unknown> | null;
-    const storedHash =
-      storedBody && typeof storedBody._req_hash === "string"
-        ? storedBody._req_hash
-        : null;
-
-    if (storedHash && storedHash !== reqHash) {
+  if (claimErr) {
+    if (claimErr.code !== "23505") {
+      console.error("Failed to claim idempotency key:", claimErr.message);
       throw new ApiError(
-        409,
-        "IDEMPOTENCY_CONFLICT",
-        "Idempotency-Key sudah digunakan dengan payload request yang berbeda.",
+        500,
+        "IDEMPOTENCY_CLAIM_ERROR",
+        "Gagal memproses Idempotency-Key.",
       );
     }
 
-    return jsonOk(stripReqHash(storedBody), existing.response_status as number);
-  };
+    // Key already exists — poll until settled if still pending.
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const { data: existing } = await supabase
+        .from("idempotency_keys")
+        .select("response_status, response_body")
+        .eq("key", idempotencyKey)
+        .maybeSingle();
 
-  const replay = await checkExisting();
-  if (replay) return replay;
+      if (!existing) break;
 
-  const result = await handler();
-  const payloadToStore = { ...result.body, _req_hash: reqHash };
+      const storedBody = existing.response_body as Record<string, unknown> | null;
+      const storedHash =
+        storedBody && typeof storedBody._req_hash === "string"
+          ? storedBody._req_hash
+          : null;
 
-  const { error: insertErr } = await supabase.from("idempotency_keys").insert({
-    key: idempotencyKey,
-    person_id: personId,
-    response_status: result.status,
-    response_body: payloadToStore,
-  });
+      if (storedHash && storedHash !== reqHash) {
+        throw new ApiError(
+          409,
+          "IDEMPOTENCY_CONFLICT",
+          "Idempotency-Key sudah digunakan dengan payload request yang berbeda.",
+        );
+      }
 
-  if (insertErr) {
-    if (insertErr.code === "23505") {
-      const raceReplay = await checkExisting();
-      if (raceReplay) return raceReplay;
-    } else {
-      console.error("Failed to persist idempotency key:", insertErr.message);
+      if (storedBody?._pending === true) {
+        await sleep(100);
+        continue;
+      }
+
+      return jsonOk(stripReqHash(storedBody), existing.response_status as number);
     }
+
+    throw new ApiError(
+      409,
+      "IDEMPOTENCY_IN_PROGRESS",
+      "Permintaan dengan Idempotency-Key ini masih sedang diproses. Coba lagi sebentar.",
+    );
+  }
+
+  let result: HandlerResult;
+  try {
+    result = await handler();
+  } catch (err) {
+    // Release claim so a retry can proceed cleanly.
+    await supabase.from("idempotency_keys").delete().eq("key", idempotencyKey);
+    throw err;
+  }
+
+  const { error: updateErr } = await supabase
+    .from("idempotency_keys")
+    .update({
+      response_status: result.status,
+      response_body: { ...result.body, _req_hash: reqHash },
+    })
+    .eq("key", idempotencyKey);
+
+  if (updateErr) {
+    console.error("Failed to finalize idempotency key:", updateErr.message);
   }
 
   return jsonOk(result.body, result.status);

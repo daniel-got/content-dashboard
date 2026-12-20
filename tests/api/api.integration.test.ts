@@ -241,7 +241,38 @@ describe.skipIf(!canRun)("M2 API integration tests (dev cloud + local server)", 
       .single();
     expect(checkItem?.title).toBe(`${MARKER}-item-1`);
 
-    // AC-11b: Idempotent transition twice with same key -> same response, 1 activity_log row
+    // Negative: write:own-queue token cannot POST /api/v1/items (requires write:all)
+    const ownQueueCreateRes = await fetch(`${BASE_URL}/api/v1/items`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${mumunToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        lane_code: "SFE",
+        title: `${MARKER}-forbidden-create`,
+      }),
+    });
+    expect(ownQueueCreateRes.status).toBe(403);
+
+    // Negative: read token cannot POST /api/v1/items/:code/transition
+    const readTransitionRes = await fetch(
+      `${BASE_URL}/api/v1/items/${item.code}/transition`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${kupluToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          version: item.version,
+          to_status: "production",
+        }),
+      },
+    );
+    expect(readTransitionRes.status).toBe(403);
+
+    // AC-11b: Concurrent identical transitions with same Idempotency-Key -> both 200, same body, 1 activity_log row
     const transKey = `${MARKER}-trans-1`;
     createdIdempotencyKeys.push(transKey);
     const transPayload = JSON.stringify({
@@ -251,26 +282,20 @@ describe.skipIf(!canRun)("M2 API integration tests (dev cloud + local server)", 
       next_action: "Mulai produksi",
     });
 
-    const t1 = await fetch(`${BASE_URL}/api/v1/items/${item.code}/transition`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${kipliToken}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": transKey,
-      },
-      body: transPayload,
-    });
-    const t2 = await fetch(`${BASE_URL}/api/v1/items/${item.code}/transition`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${kipliToken}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": transKey,
-      },
-      body: transPayload,
-    });
+    const postTransition = () =>
+      fetch(`${BASE_URL}/api/v1/items/${item.code}/transition`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${kipliToken}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": transKey,
+        },
+        body: transPayload,
+      });
+
+    const [t1, t2] = await Promise.all([postTransition(), postTransition()]);
     expect(t1.status, await t1.clone().text()).toBe(200);
-    expect(t2.status).toBe(200);
+    expect(t2.status, await t2.clone().text()).toBe(200);
     const t1Json = await t1.json();
     const t2Json = await t2.json();
     expect(t2Json).toEqual(t1Json);
