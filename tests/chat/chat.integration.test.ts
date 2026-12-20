@@ -166,7 +166,7 @@ describe.skipIf(!canRun)("M4.5 Agent Chat integration tests (AC-CHAT-01..06)", (
     if (createdTokenIds.length > 0) {
       await supabase.from("agent_tokens").delete().in("id", createdTokenIds);
     }
-  });
+  }, 30000);
 
   it("AC-CHAT-01 & AC-CHAT-06: mention creates unread notification, links item thread, and marks read", async () => {
     const postRes = await fetch(`${BASE_URL}/api/v1/chat/messages`, {

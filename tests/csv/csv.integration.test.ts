@@ -168,16 +168,6 @@ describe.skipIf(!hasDevEnv)(
         false,
       );
 
-      // Counts before dry-run
-      const beforeItems = (
-        await supabase.from("items").select("*", { count: "exact", head: true })
-      ).count;
-      const beforeRuns = (
-        await supabase
-          .from("import_runs")
-          .select("*", { count: "exact", head: true })
-      ).count;
-
       const dryRun = await planCsvImport(
         supabase,
         sampleCsv,
@@ -191,17 +181,21 @@ describe.skipIf(!hasDevEnv)(
       expect(dryRun.rowsSkipped).toBe(1);
       expect(dryRun.manualReview.length).toBeGreaterThanOrEqual(3);
 
-      // Verify zero DB writes during dry-run
-      const afterDryItems = (
-        await supabase.from("items").select("*", { count: "exact", head: true })
+      // Verify zero DB writes during dry-run (scoped to this test prefix to stay safe under parallel test files)
+      const afterDryTestItems = (
+        await supabase
+          .from("items")
+          .select("*", { count: "exact", head: true })
+          .in("code", testCodes)
       ).count;
-      const afterDryRuns = (
+      const afterDryTestRuns = (
         await supabase
           .from("import_runs")
           .select("*", { count: "exact", head: true })
+          .eq("file_name", `${prefix}.csv`)
       ).count;
-      expect(afterDryItems).toBe(beforeItems);
-      expect(afterDryRuns).toBe(beforeRuns);
+      expect(afterDryTestItems).toBe(0);
+      expect(afterDryTestRuns).toBe(0);
 
       // Commit once
       const committed = await commitCsvImport(
