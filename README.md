@@ -57,8 +57,6 @@ Lihat `.env.example` (jangan commit nilai asli):
 Semua endpoint `/api/v1/*` menggunakan header `Authorization: Bearer <TOKEN>`.
 Endpoint mutasi menerima header `Idempotency-Key` agar aman diulang.
 
-> **Catatan:** `GET /api/v1/export/items.csv` masuk milestone **M5** (belum diimplementasikan di M2).
-
 ### Membuat dan Mencabut Token Agent (Dev)
 
 Token mentah hanya ditampilkan **sekali** saat dibuat. Jangan pernah commit, log, atau tempel token mentah ke chat/laporan.
@@ -70,6 +68,39 @@ node scripts/agent-token.mjs create --person Kipli --name "kipli-dev" --scopes r
 # Cabut token
 node scripts/agent-token.mjs revoke --id <TOKEN_UUID>
 ```
+
+### Contoh Ekspor CSV (`GET /api/v1/export/items.csv`, scope: `read`)
+
+```bash
+curl -H "Authorization: Bearer <TOKEN>" \
+  "http://localhost:3000/api/v1/export/items.csv" -o muse-content-items.csv
+```
+
+Di UI, tombol **Ekspor CSV** tersedia di `/items` dan `/admin`.
+
+### Impor CSV per Tab (M5)
+
+Buka `/admin` (khusus `owner`/`manager`) → bagian **Impor & Ekspor CSV**:
+1. Pilih tab sumber (`CD`, `CF`, `NC-CD`, `NC-CF`, `MC`, `MICROSTOCK`, `SFE`, `TOON`).
+2. Unggah file CSV (diproses di memori, tidak disimpan permanen di server).
+3. Klik **Dry-run** untuk melihat laporan (tanpa menulis ke DB).
+4. Klik **Konfirmasi Commit** setelah laporan diperiksa. Commit idempoten berdasarkan `code` dan mencatat riwayat di `import_runs` serta `activity_log`.
+
+### Daftar Migration
+
+| File | Isi |
+|---|---|
+| `0001_init.sql` | 15 tabel inti, anti-duplikat constraint, RLS aktif 15/15 (0 policy `anon`) |
+| `0002_domain_rpc.sql` | 6 RPC atomik `security definer` (hanya `service_role`) |
+| `0003_service_role_grants.sql` | Grant eksplisit `service_role` & `SELECT` `authenticated` |
+| `0004_api_helpers.sql` | `patch_item_atomic` & `add_item_note_atomic` |
+| `0005_agent_chat.sql` | 5 tabel Agent Chat dengan RLS, 10 channel seed, trigger sync lane |
+
+### Risiko Sisa (Menjelang Fase 1/2)
+
+- Provisioning data asli (Fase 1) disarankan di **project Supabase terpisah** dari dev agar data demo dan data asli tidak bercampur.
+- `supabase/seed_demo.sql` tidak boleh dijalankan di produksi (tidak terdaftar di `supabase/config.toml`).
+- Notifikasi real-time, Drive API, Sheets API, dan auto-publish berada di luar cakupan MVP (Won't §2.3).
 
 ### Contoh `curl`
 

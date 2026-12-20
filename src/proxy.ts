@@ -1,10 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Skip middleware for public assets, login, access-denied, and agent API
+  // Skip proxy for public assets, login, access-denied, and agent API
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api/v1") ||
