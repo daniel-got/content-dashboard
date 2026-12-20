@@ -16,9 +16,11 @@ export interface AdminTokenRow {
 export interface AdminPersonOption {
   id: string;
   name: string;
+  systemRole: string;
 }
 
 interface AdminTokenPanelProps {
+  isOwner: boolean;
   people: AdminPersonOption[];
   tokens: AdminTokenRow[];
 }
@@ -29,12 +31,20 @@ const SCOPE_OPTIONS = [
   { value: "write:all", label: "write:all" },
 ] as const;
 
-export function AdminTokenPanel({ people, tokens }: AdminTokenPanelProps) {
+export function AdminTokenPanel({
+  isOwner,
+  people,
+  tokens,
+}: AdminTokenPanelProps) {
+  const selectablePeople = isOwner
+    ? people
+    : people.filter((p) => p.systemRole !== "owner");
+
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [rawToken, setRawToken] = useState<string | null>(null);
   const [label, setLabel] = useState("");
-  const [personId, setPersonId] = useState(people[0]?.id ?? "");
+  const [personId, setPersonId] = useState(selectablePeople[0]?.id ?? "");
   const [selectedScopes, setSelectedScopes] = useState<string[]>(["read"]);
 
   function toggleScope(scope: string) {
@@ -124,7 +134,7 @@ export function AdminTokenPanel({ people, tokens }: AdminTokenPanelProps) {
               required
               className="w-full rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-sm text-neutral-900"
             >
-              {people.map((p) => (
+              {selectablePeople.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -154,25 +164,41 @@ export function AdminTokenPanel({ people, tokens }: AdminTokenPanelProps) {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-800">
             <span className="font-medium text-neutral-600">Scope:</span>
-            {SCOPE_OPTIONS.map((scope) => (
-              <label
-                key={scope.value}
-                className="inline-flex items-center gap-1.5"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedScopes.includes(scope.value)}
-                  onChange={() => toggleScope(scope.value)}
-                  className="rounded border-neutral-300"
-                />
-                <span className="font-mono">{scope.label}</span>
-              </label>
-            ))}
+            {SCOPE_OPTIONS.map((scope) => {
+              const disabled = scope.value === "write:all" && !isOwner;
+              return (
+                <label
+                  key={scope.value}
+                  className={`inline-flex items-center gap-1.5 ${
+                    disabled ? "cursor-not-allowed text-neutral-400" : ""
+                  }`}
+                  title={
+                    disabled
+                      ? "Hanya Owner yang dapat memberi scope write:all"
+                      : undefined
+                  }
+                >
+                  <input
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={selectedScopes.includes(scope.value)}
+                    onChange={() => toggleScope(scope.value)}
+                    className="rounded border-neutral-300 disabled:opacity-50"
+                  />
+                  <span className="font-mono">{scope.label}</span>
+                </label>
+              );
+            })}
           </div>
 
           <button
             type="submit"
-            disabled={isPending || !personId || !label.trim() || selectedScopes.length === 0}
+            disabled={
+              isPending ||
+              !personId ||
+              !label.trim() ||
+              selectedScopes.length === 0
+            }
             className="rounded bg-neutral-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-60"
           >
             {isPending ? "Membuat..." : "Buat Token"}
