@@ -125,7 +125,7 @@ export function inferPlatformAndHandle(rawUrl: string): {
     const at = parts.find((p) => p.startsWith("@"));
     return { platform: "youtube", handle: at ? at.slice(1) : null };
   }
-  if (host.includes("threads.net")) {
+  if (host.includes("threads.net") || host.includes("threads.com")) {
     const at = parts.find((p) => p.startsWith("@"));
     return { platform: "threads", handle: at ? at.slice(1) : null };
   }
@@ -161,6 +161,13 @@ function inferFallbackHandle(
   if (laneCode === "SFE") {
     if (platform === "youtube") return "danielcalvin8114";
     if (platform === "tiktok") return "miilaqueza";
+  }
+  if (laneCode === "MC" && platform === "instagram") {
+    return "noir.corp_";
+  }
+  if (laneCode === "CD") {
+    if (platform === "youtube") return "animeindoku";
+    if (platform === "instagram") return "noir.corp_";
   }
   if (laneCode === "NC-CD") {
     if (platform === "youtube") return "animeindoku";

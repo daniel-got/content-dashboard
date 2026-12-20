@@ -98,7 +98,9 @@ describe.skipIf(!hasDevEnv)(
     let supabase: SupabaseClient;
     let kipliId: string;
     const prefix = `M5TEST-${Date.now()}`;
+    const existingCode = `${prefix}-EXISTING`;
     const testCodes = [`${prefix}-001`, `${prefix}-002`, `${prefix}-003`];
+    const allCleanupCodes = [existingCode, ...testCodes];
 
     beforeAll(async () => {
       supabase = createClient(supabaseUrl, serviceRoleKey, {
@@ -111,13 +113,23 @@ describe.skipIf(!hasDevEnv)(
         .single();
       if (error || !kipli) throw new Error("Kipli not found in dev seed");
       kipliId = kipli.id as string;
+
+      // Self-seed one existing item so tests never depend on demo data or real items
+      const { error: seedErr } = await supabase.from("items").insert({
+        code: existingCode,
+        lane_code: "CD",
+        title: "Self-seeded conflict item for AC-13",
+        status: "draft",
+        priority: "normal",
+      });
+      if (seedErr) throw new Error(`Seed conflict item failed: ${seedErr.message}`);
     });
 
     afterAll(async () => {
       const { data: items } = await supabase
         .from("items")
         .select("id")
-        .in("code", testCodes);
+        .in("code", allCleanupCodes);
       const ids = (items ?? []).map((i) => i.id as string);
       if (ids.length > 0) {
         await supabase.from("publications").delete().in("item_id", ids);
@@ -152,11 +164,11 @@ describe.skipIf(!hasDevEnv)(
             "",
             "Catatan asli utuh. NEXT ACTION (Review brief)",
           ],
-          // 2. Conflict row (CD-001 already exists in demo seed)
+          // 2. Conflict row (self-seeded existing item)
           [
-            "CD-001",
+            existingCode,
             "CD",
-            "Konflik CD-001",
+            "Konflik Self-Seeded",
             "draft",
             "normal",
             "",
@@ -262,7 +274,7 @@ describe.skipIf(!hasDevEnv)(
 
     it("AC-14: export CSV then dry-run re-import reports all rows as conflicts", async () => {
       const { csv, rowCount } = await buildItemsExportCsv(supabase);
-      expect(rowCount).toBeGreaterThanOrEqual(15);
+      expect(rowCount).toBeGreaterThanOrEqual(1);
 
       const roundTrip = await planCsvImport(
         supabase,
