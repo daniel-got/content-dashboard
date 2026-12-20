@@ -52,12 +52,26 @@ export function AppShell({ actor, children }: AppShellProps) {
               >
                 Semua Item
               </Link>
-              <span
-                className="cursor-not-allowed rounded px-2.5 py-1.5 text-neutral-400"
-                title="Tersedia di milestone M4"
+              <Link
+                href="/board"
+                className="rounded px-2.5 py-1.5 font-medium text-neutral-700 hover:bg-neutral-100"
               >
-                Admin (M4)
-              </span>
+                Papan
+              </Link>
+              <Link
+                href="/campaigns"
+                className="rounded px-2.5 py-1.5 font-medium text-neutral-700 hover:bg-neutral-100"
+              >
+                Campaign
+              </Link>
+              {isQcReviewer && (
+                <Link
+                  href="/admin"
+                  className="rounded px-2.5 py-1.5 font-medium text-neutral-700 hover:bg-neutral-100"
+                >
+                  Admin
+                </Link>
+              )}
               <span
                 className="cursor-not-allowed rounded px-2.5 py-1.5 text-neutral-400"
                 title="Tersedia di milestone M4.5"
