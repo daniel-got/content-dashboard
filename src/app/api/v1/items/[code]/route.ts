@@ -11,37 +11,11 @@ import {
   readJsonBody,
   withIdempotency,
 } from "@/lib/api/http";
-
-const FORBIDDEN_PATCH_FIELDS = new Set([
-  "status",
-  "current_owner_id",
-  "next_action",
-  "blocked_reason",
-  "dropped_reason",
-  "held_reason",
-]);
-
-const ALLOWED_PATCH_FIELDS = new Set([
-  "title",
-  "priority",
-  "source_creator",
-  "source_url",
-  "source_timestamp_text",
-  "angle_hook",
-  "brief_text",
-  "caption_text",
-  "rights_credit",
-  "saturation_check",
-  "variant_diff_notes",
-  "drive_folder_url",
-  "target_date",
-  "internal_deadline_at",
-  "scheduled_publish_at",
-  "subtype",
-  "campaign_id",
-  "parent_item_id",
-  "variant",
-]);
+import {
+  canRolePatchItem,
+  validateItemPatch,
+  type ItemStatus,
+} from "@/lib/domain";
 
 export async function GET(
   req: NextRequest,
@@ -109,6 +83,15 @@ export async function PATCH(
   try {
     const supabase = createServiceRoleClient();
     const auth = await authenticateAgentToken(supabase, req, "write:own-queue");
+    if (!canRolePatchItem(auth.role)) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN_PATCH_ROLE",
+        "Hanya manager atau owner yang dapat mengubah data item.",
+        { role: auth.role },
+      );
+    }
+
     const { code } = await context.params;
     const { rawBody, body } = await readJsonBody(req);
 
@@ -130,40 +113,46 @@ export async function PATCH(
 
       assertCanMutateItem(auth, item, assignments ?? []);
 
-      const forbiddenUsed = Object.keys(body).filter((k) =>
-        FORBIDDEN_PATCH_FIELDS.has(k),
+      const { data: lane } = await supabase
+        .from("lanes")
+        .select("code, is_paused")
+        .eq("code", item.lane_code)
+        .maybeSingle();
+
+      const effectiveCampaignId =
+        "campaign_id" in body ? (body.campaign_id as string | null) : item.campaign_id;
+      const { data: campaign } = effectiveCampaignId
+        ? await supabase
+            .from("campaigns")
+            .select("id, requires_product_link")
+            .eq("id", effectiveCampaignId)
+            .maybeSingle()
+        : { data: null };
+
+      const validation = validateItemPatch(
+        {
+          item: {
+            ...item,
+            status: item.status as ItemStatus,
+          },
+          actorRole: auth.role,
+          lane: lane ?? {
+            code: item.lane_code as string,
+            is_paused: item.lane_code === "MC",
+          },
+          campaign,
+        },
+        body,
       );
-      if (forbiddenUsed.length > 0) {
-        throw new ApiError(
-          422,
-          "FORBIDDEN_PATCH_FIELD",
-          `Field berikut tidak boleh diubah lewat PATCH; gunakan endpoint /transition: ${forbiddenUsed.join(", ")}.`,
-          { fields: forbiddenUsed },
-        );
-      }
 
-      const expectedVersion = body.version;
-      if (typeof expectedVersion !== "number" || !Number.isInteger(expectedVersion)) {
+      if (!validation.ok) {
+        const status =
+          validation.error.code === "FORBIDDEN_PATCH_ROLE" ? 403 : 422;
         throw new ApiError(
-          422,
-          "VERSION_REQUIRED",
-          "Field version (integer) wajib disertakan untuk optimistic locking.",
-        );
-      }
-
-      const patchFields: Record<string, unknown> = {};
-      for (const [key, value] of Object.entries(body)) {
-        if (key === "version") continue;
-        if (ALLOWED_PATCH_FIELDS.has(key)) {
-          patchFields[key] = value;
-        }
-      }
-
-      if (Object.keys(patchFields).length === 0) {
-        throw new ApiError(
-          422,
-          "NO_VALID_FIELDS",
-          "Tidak ada field valid yang dikirim untuk diperbarui.",
+          status,
+          validation.error.code,
+          validation.error.message,
+          validation.error.details,
         );
       }
 
@@ -171,8 +160,8 @@ export async function PATCH(
         "patch_item_atomic",
         {
           p_item_id: item.id,
-          p_expected_version: expectedVersion,
-          p_fields: patchFields,
+          p_expected_version: validation.value.expectedVersion,
+          p_fields: validation.value.fields,
           p_actor_person_id: auth.personId,
           p_actor_label: auth.personName,
         },
@@ -188,6 +177,13 @@ export async function PATCH(
             "VERSION_CONFLICT",
             "Item telah diubah oleh pengguna lain. Muat ulang data lalu coba lagi.",
           );
+        }
+        if (
+          rpcErr.message.includes("LANE_PAUSED") ||
+          rpcErr.message.includes("VARIANT_B_INCOMPLETE") ||
+          rpcErr.message.includes("PRODUCT_LINK_CAMPAIGN_BLOCKED")
+        ) {
+          throw new ApiError(422, "GUARDRAIL_VIOLATION", rpcErr.message);
         }
         throw new ApiError(
           400,
