@@ -154,7 +154,7 @@ export function ItemEditForm({ item, people }: ItemEditFormProps) {
                 <option value="">— Kosong —</option>
                 <option value="urgent">Mendesak</option>
                 <option value="high">Tinggi</option>
-                <option value="medium">Sedang</option>
+                <option value="normal">Normal</option>
                 <option value="low">Rendah</option>
               </select>
             </div>

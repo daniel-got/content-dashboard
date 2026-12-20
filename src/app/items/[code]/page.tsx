@@ -691,20 +691,39 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                 </p>
               ) : (
                 <ul className="mt-3 space-y-2 text-xs">
-                  {activities.map((act) => (
-                    <li
-                      key={act.id as string}
-                      className="border-l-2 border-neutral-200 pl-2.5"
-                    >
-                      <div className="font-medium text-neutral-800">
-                        {act.action as string}
-                      </div>
-                      <div className="text-neutral-500">
-                        {(act.actor_label as string | null) ?? "Sistem"} •{" "}
-                        {formatWib(act.created_at as string | null)}
-                      </div>
-                    </li>
-                  ))}
+                  {activities.map((act) => {
+                    const detail = act.detail as Record<string, unknown> | null;
+                    const diffField =
+                      detail && typeof detail.field === "string"
+                        ? detail.field
+                        : null;
+                    const fmtVal = (v: unknown) =>
+                      v === null || v === undefined || v === ""
+                        ? "—"
+                        : String(v);
+                    return (
+                      <li
+                        key={act.id as string}
+                        className="border-l-2 border-neutral-200 pl-2.5"
+                      >
+                        <div className="font-medium text-neutral-800">
+                          {act.action as string}
+                        </div>
+                        {diffField && (
+                          <div className="mt-0.5 break-all text-neutral-700">
+                            <span className="font-mono text-[11px]">
+                              {diffField}
+                            </span>
+                            : {fmtVal(detail?.old)} → {fmtVal(detail?.new)}
+                          </div>
+                        )}
+                        <div className="text-neutral-500">
+                          {(act.actor_label as string | null) ?? "Sistem"} •{" "}
+                          {formatWib(act.created_at as string | null)}
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>

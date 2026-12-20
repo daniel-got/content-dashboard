@@ -12,13 +12,13 @@ export default async function TokensPage() {
 
   const { data: rows } = await supabase
     .from("agent_tokens")
-    .select("id, label, scopes, created_at, last_used_at, revoked_at")
+    .select("id, name, scopes, created_at, last_used_at, revoked_at")
     .eq("person_id", actor.id)
     .order("created_at", { ascending: false });
 
   const tokens: SelfTokenRow[] = (rows ?? []).map((row) => ({
     id: row.id,
-    label: row.label,
+    label: row.name,
     scopes: Array.isArray(row.scopes) ? row.scopes : [],
     createdLabel: formatWib(row.created_at),
     lastUsedLabel: formatWib(row.last_used_at),

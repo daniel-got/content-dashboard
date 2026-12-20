@@ -60,7 +60,7 @@ export async function createSelfAgentTokenAction(
     .from("agent_tokens")
     .insert({
       person_id: actor.id,
-      label: validation.label,
+      name: validation.label,
       token_hash: tokenHash,
       scopes: validation.scopes,
     })
