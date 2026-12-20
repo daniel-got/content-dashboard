@@ -1,0 +1,7 @@
+# Minimal Supabase CLI config for Muse Content OS.
+# Demo data (`./seed_demo.sql`) is intentionally excluded so it never runs automatically.
+project_id = "muse-content-os"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
