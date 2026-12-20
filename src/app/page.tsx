@@ -13,6 +13,18 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 const DONE_STATUSES = new Set(["published", "submitted", "reviewing", "finished"]);
 const INACTIVE_STATUSES = new Set(["published", "finished", "dropped", "held"]);
 
+function formatQuota(quota: unknown): string {
+  if (typeof quota === "number") return String(quota);
+  if (!quota || typeof quota !== "object") return "—";
+  const q = quota as Record<string, unknown>;
+  if (typeof q.items === "number") return String(q.items);
+  if (typeof q.variant_a_upload === "number") {
+    return `${q.variant_a_upload}A+B`;
+  }
+  if (typeof q.note === "string") return q.note;
+  return "—";
+}
+
 function shiftDate(dateStr: string, days: number): string {
   try {
     return format(addDays(parseISO(dateStr), days), "yyyy-MM-dd");
@@ -192,7 +204,7 @@ export default async function DashboardPage({
                     )}
                   </td>
                   <td className="px-4 py-2.5">
-                    {lane.activeCount} / {lane.daily_quota ?? "—"}
+                    {lane.activeCount} / {formatQuota(lane.daily_quota)}
                   </td>
                   <td className="px-4 py-2.5">{lane.doneTodayCount}</td>
                   <td className="px-4 py-2.5 text-neutral-600">
