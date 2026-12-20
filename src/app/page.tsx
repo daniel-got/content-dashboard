@@ -66,13 +66,27 @@ export default async function DashboardPage({
   const qcCount = allItems.filter((i) => i.status === "handoff_qc").length;
   const readyCount = allItems.filter((i) => i.status === "ready_to_publish").length;
   const blockedItems = allItems.filter((i) => i.status === "blocked");
-  const overdueItems = allItems.filter((i) =>
-    isItemOverdue({
-      status: i.status as string,
-      internal_deadline_at: i.internal_deadline_at as string | null,
-      scheduled_publish_at: i.scheduled_publish_at as string | null,
-    }),
-  );
+  const overdueItems = allItems
+    .filter((i) =>
+      isItemOverdue({
+        status: i.status as string,
+        internal_deadline_at: i.internal_deadline_at as string | null,
+        scheduled_publish_at: i.scheduled_publish_at as string | null,
+      }),
+    )
+    .sort((a, b) => {
+      const aTime = new Date(
+        (a.internal_deadline_at as string | null) ??
+          (a.scheduled_publish_at as string | null) ??
+          0,
+      ).getTime();
+      const bTime = new Date(
+        (b.internal_deadline_at as string | null) ??
+          (b.scheduled_publish_at as string | null) ??
+          0,
+      ).getTime();
+      return aTime - bTime;
+    });
   const publisherQueue = allItems.filter(
     (i) => i.status === "ready_to_publish" || i.status === "publishing",
   );

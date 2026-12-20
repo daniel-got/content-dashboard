@@ -38,11 +38,7 @@ export function AppShell({ actor, children }: AppShellProps) {
               </Link>
               <Link
                 href="/qc"
-                className={`rounded px-2.5 py-1.5 font-medium ${
-                  isQcReviewer
-                    ? "bg-amber-50 text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
-                    : "text-neutral-700 hover:bg-neutral-100"
-                }`}
+                className="rounded px-2.5 py-1.5 font-medium text-neutral-700 hover:bg-neutral-100"
               >
                 Inbox QC
               </Link>
