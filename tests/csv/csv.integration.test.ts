@@ -273,17 +273,24 @@ describe.skipIf(!hasDevEnv)(
     }, 20000);
 
     it("AC-14: export CSV then dry-run re-import reports all rows as conflicts", async () => {
-      const { csv, rowCount } = await buildItemsExportCsv(supabase);
-      expect(rowCount).toBeGreaterThanOrEqual(1);
+      const { csv } = await buildItemsExportCsv(supabase);
+      // Scope round-trip to this test file's own items so parallel test suites
+      // creating/cleaning temporary items cannot cause false rowsToCreate deltas.
+      const lines = csv.split(/\r?\n/);
+      const scopedLines = [
+        lines[0],
+        ...lines.slice(1).filter((line) => testCodes.some((c) => line.startsWith(`${c},`))),
+      ];
+      expect(scopedLines.length - 1).toBe(testCodes.length);
 
       const roundTrip = await planCsvImport(
         supabase,
-        csv,
+        scopedLines.join("\n"),
         "CD",
         "roundtrip-export.csv",
       );
       expect(roundTrip.rowsToCreate).toBe(0);
-      expect(roundTrip.rowsConflict).toBe(rowCount);
+      expect(roundTrip.rowsConflict).toBe(testCodes.length);
     });
   },
 );

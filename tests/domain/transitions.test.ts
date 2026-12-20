@@ -77,6 +77,42 @@ describe("§7.2 transition matrix", () => {
     if (!res.ok) expect(res.error.code).toBe("INVALID_TRANSITION");
   });
 
+  it("allows §7.2 draft -> intake and published -> submitted/reviewing transitions", () => {
+    const draftToIntake = validateTransition(
+      makeCtx({ item: { ...makeCtx().item, status: "draft" } }),
+      { toStatus: "intake" },
+    );
+    expect(draftToIntake.ok).toBe(true);
+
+    const pubToSubmitted = validateTransition(
+      makeCtx({ item: { ...makeCtx().item, status: "published" } }),
+      { toStatus: "submitted" },
+    );
+    expect(pubToSubmitted.ok).toBe(true);
+
+    const pubToReviewing = validateTransition(
+      makeCtx({ item: { ...makeCtx().item, status: "published" } }),
+      { toStatus: "reviewing" },
+    );
+    expect(pubToReviewing.ok).toBe(true);
+  });
+
+  it("rejects jump transitions draft->ready, production->published, ready->reviewing", () => {
+    const cases: Array<[string, string]> = [
+      ["draft", "ready_to_publish"],
+      ["production", "published"],
+      ["ready_to_publish", "reviewing"],
+    ];
+    for (const [from, to] of cases) {
+      const res = validateTransition(
+        makeCtx({ item: { ...makeCtx().item, status: from as never } }),
+        { toStatus: to as never },
+      );
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe("INVALID_TRANSITION");
+    }
+  });
+
   it("rejects transitioning out of terminal dropped/finished status", () => {
     const dropped = validateTransition(
       makeCtx({ item: { ...makeCtx().item, status: "dropped" } }),
