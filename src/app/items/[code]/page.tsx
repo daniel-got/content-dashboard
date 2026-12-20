@@ -76,6 +76,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
     notesRes,
     activityRes,
     peopleRes,
+    parentRes,
     chatThread,
   ] = await Promise.all([
     supabase
@@ -127,8 +128,17 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
       .order("created_at", { ascending: false })
       .limit(50),
     supabase.from("people").select("id, name"),
+    item.parent_item_id
+      ? supabase
+          .from("items")
+          .select("id, code, title")
+          .eq("id", item.parent_item_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
     getItemThread(supabase, item.id as string),
   ]);
+
+  const parentItem = parentRes.data as { id: string; code: string; title: string } | null;
 
   const peopleMap = new Map<string, string>(
     (peopleRes.data ?? []).map((p) => [p.id as string, p.name as string]),
@@ -273,6 +283,14 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                 <StatusBadge status={item.status as string} />
                 <PriorityBadge priority={item.priority as string | null} />
                 {overdue && <OverdueBadge />}
+                {parentItem && (
+                  <Link
+                    href={`/items/${encodeURIComponent(parentItem.code)}`}
+                    className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
+                  >
+                    Varian {(item.variant as string | null) || "B"} dari {parentItem.code}
+                  </Link>
+                )}
               </div>
               <h1 className="text-xl font-semibold text-neutral-900">
                 {item.title as string}
@@ -338,6 +356,16 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                     {(item.brief_text as string | null) || "Belum ada brief."}
                   </p>
                 </div>
+                {Boolean(item.angle_hook) && (
+                  <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                      Angle / Hook
+                    </h3>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-neutral-800">
+                      {item.angle_hook as string}
+                    </p>
+                  </div>
+                )}
 
                 <div className="border-t border-neutral-100 pt-3">
                   <div className="flex items-center justify-between gap-2">

@@ -37,7 +37,7 @@ export default async function AdminPage() {
   }
 
   const supabase = createServiceRoleClient();
-  const [peopleRes, lanesRes, accountsRes, tokensRes, importRunsRes] =
+  const [peopleRes, lanesRes, accountsRes, tokensRes, importRunsRes, authUsersRes] =
     await Promise.all([
       supabase
         .from("people")
@@ -64,7 +64,14 @@ export default async function AdminPage() {
         )
         .order("created_at", { ascending: false })
         .limit(20),
+      supabase.auth.admin.listUsers({ perPage: 100 }),
     ]);
+
+  const authEmailById = new Map<string, string>(
+    (authUsersRes.data?.users ?? [])
+      .filter((u) => Boolean(u.email))
+      .map((u) => [u.id, u.email as string]),
+  );
 
   const people = peopleRes.data ?? [];
   const lanes = lanesRes.data ?? [];
@@ -157,15 +164,23 @@ export default async function AdminPage() {
                       </>
                     )}
                     <td className="px-3 py-2">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                          p.auth_user_id
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-neutral-100 text-neutral-600"
-                        }`}
-                      >
-                        {p.auth_user_id ? "Terhubung" : "Belum"}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                            p.auth_user_id
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-neutral-100 text-neutral-600"
+                          }`}
+                        >
+                          {p.auth_user_id ? "Terhubung" : "Belum"}
+                        </span>
+                        {Boolean(p.auth_user_id) &&
+                          authEmailById.has(p.auth_user_id as string) && (
+                            <span className="font-mono text-xs text-neutral-600">
+                              {authEmailById.get(p.auth_user_id as string)}
+                            </span>
+                          )}
+                      </div>
                     </td>
                     {isOwner && (
                       <td className="whitespace-nowrap px-3 py-2 text-right">

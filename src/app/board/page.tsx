@@ -24,10 +24,11 @@ const BOARD_STATUSES = [
 export default async function BoardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ lane?: string }>;
+  searchParams: Promise<{ lane?: string; showDropped?: string }>;
 }) {
   const actor = await requireActor();
   const params = await searchParams;
+  const showDropped = params.showDropped === "1";
 
   const supabase = createServiceRoleClient();
   const [{ data: lanes }, { data: people }] = await Promise.all([
@@ -58,6 +59,10 @@ export default async function BoardPage({
     (people ?? []).map((p) => [p.id as string, p.name as string]),
   );
   const laneItems = items ?? [];
+  const droppedCount = laneItems.filter((i) => i.status === "dropped").length;
+  const visibleStatuses: readonly string[] = showDropped
+    ? [...BOARD_STATUSES, "dropped"]
+    : BOARD_STATUSES;
 
   return (
     <AppShell actor={actor}>
@@ -80,11 +85,11 @@ export default async function BoardPage({
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {allLanes.map((lane) => (
             <Link
               key={lane.code}
-              href={`/board?lane=${encodeURIComponent(lane.code)}`}
+              href={`/board?lane=${encodeURIComponent(lane.code)}${showDropped ? "&showDropped=1" : ""}`}
               className={`rounded-full px-3 py-1 text-xs font-medium ${
                 lane.code === selectedLane
                   ? "bg-neutral-900 text-white"
@@ -95,11 +100,23 @@ export default async function BoardPage({
               {lane.is_paused ? " (Paused)" : ""}
             </Link>
           ))}
+          <Link
+            href={`/board?lane=${encodeURIComponent(selectedLane)}${showDropped ? "" : "&showDropped=1"}`}
+            className={`ml-2 rounded-full px-3 py-1 text-xs font-medium ${
+              showDropped
+                ? "border border-red-300 bg-red-50 text-red-800 hover:bg-red-100"
+                : "border border-neutral-300 bg-white text-neutral-600 hover:bg-neutral-100"
+            }`}
+          >
+            {showDropped
+              ? `Sembunyikan Dropped (${droppedCount})`
+              : `Tampilkan Dropped (${droppedCount})`}
+          </Link>
         </div>
       </div>
 
       <div className="mt-6 flex gap-3 overflow-x-auto pb-4">
-        {BOARD_STATUSES.map((status) => {
+        {visibleStatuses.map((status) => {
           const colItems = laneItems.filter((i) => i.status === status);
           return (
             <section

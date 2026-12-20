@@ -43,6 +43,7 @@ export default async function CampaignsPage() {
             <thead className="bg-neutral-50 text-left text-xs font-medium uppercase tracking-wider text-neutral-500">
               <tr>
                 <th className="px-4 py-2.5">Source / Brand</th>
+                <th className="px-4 py-2.5">Product Link</th>
                 <th className="px-4 py-2.5">Rate</th>
                 <th className="px-4 py-2.5">Min Views</th>
                 <th className="px-4 py-2.5">Budget Left</th>
@@ -64,9 +65,15 @@ export default async function CampaignsPage() {
                         {c.source ?? "—"}
                         {c.brand && c.title ? ` · ${c.brand}` : ""}
                       </p>
-                      {c.requires_product_link && (
-                        <span className="mt-1 inline-flex items-center rounded border border-red-300 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
-                          Dilarang Assign (Product Link)
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {c.requires_product_link ? (
+                        <span className="inline-flex items-center rounded border border-red-300 bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">
+                          Product link — dilarang assign
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800">
+                          Aman
                         </span>
                       )}
                     </td>
