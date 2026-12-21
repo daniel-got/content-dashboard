@@ -7,6 +7,7 @@ import {
   generateAgentToken,
   validateSelfTokenCreate,
 } from "@/lib/auth/tokens";
+import { generateWebhookSecret, validateWebhookUrl } from "@/lib/chat/webhook";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 
 export interface SelfTokenActionResult {
@@ -138,5 +139,80 @@ export async function revokeSelfAgentTokenAction(
 
   revalidatePath("/tokens");
   revalidatePath("/admin");
+  return { ok: true };
+}
+
+export interface SaveMentionWebhookResult extends SelfTokenActionResult {
+  generatedSecret?: string;
+}
+
+export async function saveMentionWebhookAction(
+  formData: FormData,
+): Promise<SaveMentionWebhookResult> {
+  const actor = await requireActor();
+  const rawUrl = String(formData.get("webhook_url") ?? "");
+  const rawSecret = String(formData.get("webhook_secret") ?? "").trim();
+
+  const urlCheck = validateWebhookUrl(rawUrl);
+  if (!urlCheck.ok) {
+    return { ok: false, error: urlCheck.error };
+  }
+
+  if (rawSecret && rawSecret.length < 16) {
+    return {
+      ok: false,
+      error: "Secret HMAC minimal 16 karakter (atau kosongkan untuk otomatis).",
+    };
+  }
+
+  const secretToStore = rawSecret || generateWebhookSecret();
+  const supabase = createServiceRoleClient();
+  const nowIso = new Date().toISOString();
+
+  const { error } = await supabase.from("actor_mention_webhooks").upsert({
+    person_id: actor.id,
+    webhook_url: urlCheck.url,
+    webhook_secret: secretToStore,
+    is_active: true,
+    last_error: null,
+    updated_at: nowIso,
+  });
+
+  if (error) {
+    return { ok: false, error: `Gagal menyimpan webhook: ${error.message}` };
+  }
+
+  // Never log webhook_url or webhook_secret in activity_log.
+  await writeActivityLog(supabase, actor, "upsert_mention_webhook", {
+    target_person_id: actor.id,
+    target_person_name: actor.name,
+  });
+
+  revalidatePath("/tokens");
+  return {
+    ok: true,
+    ...(rawSecret ? {} : { generatedSecret: secretToStore }),
+  };
+}
+
+export async function deleteMentionWebhookAction(): Promise<SelfTokenActionResult> {
+  const actor = await requireActor();
+  const supabase = createServiceRoleClient();
+
+  const { error } = await supabase
+    .from("actor_mention_webhooks")
+    .delete()
+    .eq("person_id", actor.id);
+
+  if (error) {
+    return { ok: false, error: `Gagal menghapus webhook: ${error.message}` };
+  }
+
+  await writeActivityLog(supabase, actor, "delete_mention_webhook", {
+    target_person_id: actor.id,
+    target_person_name: actor.name,
+  });
+
+  revalidatePath("/tokens");
   return { ok: true };
 }

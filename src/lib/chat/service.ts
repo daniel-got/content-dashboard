@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "@/lib/api/http";
 import { resolveAndValidateMentions } from "./parse";
+import { dispatchMentionWebhooks } from "./webhook";
 
 export interface PostChatMessageInput {
   channelId?: string | null;
@@ -148,12 +150,41 @@ export async function postChatMessage(
   const messageId = inserted.id as string;
 
   if (resolved.personIds.length > 0) {
-    await supabase.from("chat_mentions").insert(
-      resolved.personIds.map((pid) => ({
-        message_id: messageId,
-        mentioned_person_id: pid,
-      })),
-    );
+    const { data: insertedMentions } = await supabase
+      .from("chat_mentions")
+      .insert(
+        resolved.personIds.map((pid) => ({
+          message_id: messageId,
+          mentioned_person_id: pid,
+        })),
+      )
+      .select("id, message_id, mentioned_person_id, created_at");
+
+    if (insertedMentions && insertedMentions.length > 0) {
+      const { data: author } = await supabase
+        .from("people")
+        .select("name")
+        .eq("id", input.authorPersonId)
+        .maybeSingle();
+
+      try {
+        await dispatchMentionWebhooks(
+          supabase,
+          insertedMentions.map((m) => ({
+            id: m.id as string,
+            message_id: m.message_id as string,
+            mentioned_person_id: m.mentioned_person_id as string,
+            channel_id: channelId,
+            channel_name: channel.name as string,
+            author_name: (author?.name as string | null) ?? null,
+            body: bodyText,
+            created_at: (m.created_at as string) ?? (inserted.created_at as string),
+          })),
+        );
+      } catch (err) {
+        console.error("dispatchMentionWebhooks failed:", err);
+      }
+    }
   }
 
   if (resolved.itemIds.length > 0) {
@@ -210,12 +241,35 @@ export async function emitSystemChatMessage(
     );
 
     if (uniqueMentions.length > 0) {
-      await supabase.from("chat_mentions").insert(
-        uniqueMentions.map((pid) => ({
-          message_id: messageId,
-          mentioned_person_id: pid,
-        })),
-      );
+      const { data: insertedMentions } = await supabase
+        .from("chat_mentions")
+        .insert(
+          uniqueMentions.map((pid) => ({
+            message_id: messageId,
+            mentioned_person_id: pid,
+          })),
+        )
+        .select("id, message_id, mentioned_person_id, created_at");
+
+      if (insertedMentions && insertedMentions.length > 0) {
+        try {
+          await dispatchMentionWebhooks(
+            supabase,
+            insertedMentions.map((m) => ({
+              id: m.id as string,
+              message_id: m.message_id as string,
+              mentioned_person_id: m.mentioned_person_id as string,
+              channel_id: channel.id as string,
+              channel_name: input.channelName,
+              author_name: "Sistem",
+              body: input.body,
+              created_at: (m.created_at as string) ?? new Date().toISOString(),
+            })),
+          );
+        } catch (err) {
+          console.error("dispatchMentionWebhooks failed:", err);
+        }
+      }
     }
 
     if (input.itemId) {
@@ -405,22 +459,40 @@ export async function getChannelMessages(
   return data ?? [];
 }
 
+export interface GetUnreadMentionsOptions {
+  unreadOnly?: boolean;
+  after?: string | null;
+  limit?: number;
+}
+
 export async function getUnreadMentions(
   supabase: SupabaseClient,
   personId: string,
-  unreadOnly = true,
+  unreadOrOptions: boolean | GetUnreadMentionsOptions = true,
 ) {
+  const opts: GetUnreadMentionsOptions =
+    typeof unreadOrOptions === "boolean"
+      ? { unreadOnly: unreadOrOptions }
+      : unreadOrOptions;
+  const unreadOnly = opts.unreadOnly ?? true;
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 100);
+
   let query = supabase
     .from("chat_mentions")
     .select(
-      "id, read_at, message_id, chat_messages(id, channel_id, body, created_at, author_person_id, people:author_person_id(id, name), chat_channels(id, name, kind))",
+      "id, read_at, created_at, message_id, chat_messages(id, channel_id, body, created_at, author_person_id, people:author_person_id(id, name), chat_channels(id, name, kind))",
     )
     .eq("mentioned_person_id", personId)
+    .order("created_at", { ascending: false })
     .order("id", { ascending: false })
-    .limit(50);
+    .limit(limit);
 
   if (unreadOnly) {
     query = query.is("read_at", null);
+  }
+
+  if (opts.after) {
+    query = query.gt("created_at", opts.after);
   }
 
   const { data, error } = await query;
@@ -428,6 +500,22 @@ export async function getUnreadMentions(
     throw new ApiError(500, "DB_QUERY_ERROR", `Gagal memuat mention: ${error.message}`);
   }
   return data ?? [];
+}
+
+export function computeMentionsEtag(
+  personId: string,
+  unreadOnly: boolean,
+  after: string | null,
+  mentions: Array<{ id: unknown; read_at?: unknown; created_at?: unknown }>,
+): string {
+  const fingerprint = JSON.stringify({
+    p: personId,
+    u: unreadOnly,
+    a: after ?? "",
+    m: mentions.map((row) => [row.id, row.read_at ?? null, row.created_at ?? null]),
+  });
+  const hash = createHash("sha256").update(fingerprint).digest("hex").slice(0, 24);
+  return `W/"${hash}"`;
 }
 
 export async function markMentionRead(
