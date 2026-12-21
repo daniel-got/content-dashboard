@@ -369,6 +369,42 @@ export async function emitTransitionSystemMessages(
   }
 }
 
+export async function emitItemCreatedSystemMessage(
+  supabase: SupabaseClient,
+  params: {
+    item: {
+      id: string;
+      code: string;
+      title: string;
+      lane_code: string;
+      current_owner_id?: string | null;
+    };
+    actorName: string;
+  },
+): Promise<void> {
+  const { item, actorName } = params;
+  let ownerMentionPart = "";
+  if (item.current_owner_id) {
+    const { data: owner } = await supabase
+      .from("people")
+      .select("name")
+      .eq("id", item.current_owner_id)
+      .maybeSingle();
+    if (owner?.name) {
+      ownerMentionPart = ` Owner: @${owner.name}.`;
+    }
+  }
+
+  await emitSystemChatMessage(supabase, {
+    channelName: item.lane_code.toLowerCase(),
+    itemId: item.id,
+    itemCode: item.code,
+    body: `#${item.code} (${item.title}) dibuat oleh ${actorName}.${ownerMentionPart}`,
+    mentionPersonIds: item.current_owner_id ? [item.current_owner_id] : [],
+    dedupeKey: `item_created:${item.id}`,
+  });
+}
+
 export async function emitPublicationSystemMessage(
   supabase: SupabaseClient,
   params: {

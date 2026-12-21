@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   canRecordPublication,
+  createItem,
   executeTransition,
   registerAsset,
   registerPublication,
@@ -16,6 +17,7 @@ import {
   type TransitionContext,
 } from "@/lib/domain";
 import {
+  emitItemCreatedSystemMessage,
   emitPublicationSystemMessage,
   emitSubmissionSystemMessage,
   emitTransitionSystemMessages,
@@ -57,6 +59,103 @@ export async function logoutAction(): Promise<void> {
 export interface ActionResult {
   ok: boolean;
   error?: string;
+}
+
+export interface CreateItemActionResult extends ActionResult {
+  code?: string;
+  itemId?: string;
+}
+
+export async function createItemAction(
+  formData: FormData,
+): Promise<CreateItemActionResult> {
+  const actor = await requireActor();
+  if (actor.system_role !== "manager" && actor.system_role !== "owner") {
+    return {
+      ok: false,
+      error: "Hanya role manager atau owner yang boleh membuat item baru.",
+    };
+  }
+
+  const laneCode = String(formData.get("lane_code") ?? "").trim();
+  const title = String(formData.get("title") ?? "").trim();
+  const manualCode = String(formData.get("code") ?? "").trim() || null;
+  const variant = String(formData.get("variant") ?? "").trim() || null;
+  const status = String(formData.get("status") ?? "draft").trim() || "draft";
+  const parentItemId = String(formData.get("parent_item_id") ?? "").trim() || null;
+  const variantDiffNotes =
+    String(formData.get("variant_diff_notes") ?? "").trim() || null;
+  const campaignId = String(formData.get("campaign_id") ?? "").trim() || null;
+  const currentOwnerId =
+    String(formData.get("current_owner_id") ?? "").trim() || null;
+  const priority = String(formData.get("priority") ?? "normal").trim() || "normal";
+  const targetDate = String(formData.get("target_date") ?? "").trim() || null;
+  const scheduledPublishRaw = String(
+    formData.get("scheduled_publish_at") ?? "",
+  ).trim();
+  const internalDeadlineRaw = String(
+    formData.get("internal_deadline_at") ?? "",
+  ).trim();
+  const angleHook = String(formData.get("angle_hook") ?? "").trim() || null;
+  const briefText = String(formData.get("brief_text") ?? "").trim() || null;
+  const captionText = String(formData.get("caption_text") ?? "").trim() || null;
+
+  const scheduledPublishIso = scheduledPublishRaw
+    ? fromWibDateTimeLocal(scheduledPublishRaw)
+    : null;
+  const internalDeadlineIso = internalDeadlineRaw
+    ? fromWibDateTimeLocal(internalDeadlineRaw)
+    : null;
+
+  const supabase = createServiceRoleClient();
+  const res = await createItem(supabase, {
+    laneCode,
+    title,
+    variant,
+    code: manualCode,
+    actorPersonId: actor.id,
+    actorLabel: actor.name,
+    fields: {
+      status,
+      variant,
+      parent_item_id: parentItemId,
+      variant_diff_notes: variantDiffNotes,
+      campaign_id: campaignId,
+      current_owner_id: currentOwnerId,
+      priority,
+      target_date: targetDate,
+      scheduled_publish_at: scheduledPublishIso,
+      internal_deadline_at: internalDeadlineIso,
+      angle_hook: angleHook,
+      brief_text: briefText,
+      caption_text: captionText,
+    },
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error.message };
+  }
+
+  const created = res.value;
+  await emitItemCreatedSystemMessage(supabase, {
+    item: {
+      id: String(created.id),
+      code: String(created.code),
+      title: String(created.title),
+      lane_code: String(created.lane_code),
+      current_owner_id: (created.current_owner_id as string | null) ?? null,
+    },
+    actorName: actor.name,
+  });
+
+  revalidatePath("/");
+  revalidatePath("/items");
+  revalidatePath("/board");
+  return {
+    ok: true,
+    code: String(created.code),
+    itemId: String(created.id),
+  };
 }
 
 export async function transitionItemAction(

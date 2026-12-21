@@ -24,7 +24,8 @@ export async function createItem(
   supabase: SupabaseClient,
   input: CreateItemInput,
 ): Promise<DomainResult<Record<string, unknown>>> {
-  if (!input.title.trim()) {
+  const title = input.title.trim();
+  if (!title) {
     return {
       ok: false,
       error: {
@@ -34,9 +35,15 @@ export async function createItem(
     };
   }
 
+  const laneCode = input.laneCode.trim().toUpperCase();
+  const normalizedVariant =
+    (input.variant ?? (typeof input.fields?.variant === "string" ? input.fields.variant : null))
+      ?.trim()
+      .toUpperCase() || null;
+
   let prefix: string;
   try {
-    prefix = resolveItemPrefix(input.laneCode, input.variant, input.subtype);
+    prefix = resolveItemPrefix(laneCode, normalizedVariant, input.subtype);
   } catch (err) {
     return {
       ok: false,
@@ -47,18 +54,159 @@ export async function createItem(
     };
   }
 
+  // Guardrail 1: Lane must exist and not be paused (including MC).
+  const { data: lane, error: laneErr } = await supabase
+    .from("lanes")
+    .select("code, is_paused")
+    .eq("code", laneCode)
+    .maybeSingle();
+
+  if (laneErr || !lane) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_LANE",
+        message: `Lane "${laneCode}" tidak ditemukan.`,
+      },
+    };
+  }
+
+  if (lane.is_paused || lane.code === "MC") {
+    return {
+      ok: false,
+      error: {
+        code: "LANE_PAUSED",
+        message: `Lane ${lane.code} sedang dijeda (paused) dan tidak menerima item baru.`,
+        details: { laneCode: lane.code },
+      },
+    };
+  }
+
+  const fields: Record<string, unknown> = { ...(input.fields ?? {}) };
+  if (normalizedVariant) {
+    fields.variant = normalizedVariant;
+  }
+
+  // Restrict initial status to draft or intake (default draft).
+  const rawStatus =
+    typeof fields.status === "string" ? fields.status.trim().toLowerCase() : "";
+  if (rawStatus && rawStatus !== "draft" && rawStatus !== "intake") {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_INITIAL_STATUS",
+        message: "Item baru hanya boleh dimulai dengan status draft atau intake.",
+      },
+    };
+  }
+  fields.status = rawStatus || "draft";
+
+  // Guardrail 2: Campaign with requires_product_link cannot be assigned to new items.
+  const campaignId =
+    typeof fields.campaign_id === "string" ? fields.campaign_id.trim() : "";
+  if (campaignId) {
+    const { data: campaign, error: campErr } = await supabase
+      .from("campaigns")
+      .select("id, requires_product_link")
+      .eq("id", campaignId)
+      .maybeSingle();
+
+    if (campErr || !campaign) {
+      return {
+        ok: false,
+        error: {
+          code: "CAMPAIGN_NOT_FOUND",
+          message: "Kampanye yang dipilih tidak ditemukan.",
+        },
+      };
+    }
+
+    if (campaign.requires_product_link) {
+      return {
+        ok: false,
+        error: {
+          code: "PRODUCT_LINK_CAMPAIGN_BLOCKED",
+          message:
+            "Kampanye dengan kewajiban tautan produk (requires_product_link) ditolak untuk item baru.",
+          details: { campaignId: campaign.id },
+        },
+      };
+    }
+  }
+
+  // Guardrail 3: Variant B requires parent_item_id (same lane) and variant_diff_notes.
+  if (normalizedVariant === "B") {
+    const parentId =
+      typeof fields.parent_item_id === "string" ? fields.parent_item_id.trim() : "";
+    const diffNotes =
+      typeof fields.variant_diff_notes === "string"
+        ? fields.variant_diff_notes.trim()
+        : "";
+
+    if (!parentId || !diffNotes) {
+      return {
+        ok: false,
+        error: {
+          code: "VARIANT_B_INCOMPLETE",
+          message:
+            "Varian B wajib menyertakan parent item (varian A di lane yang sama) dan catatan perbedaan varian (variant_diff_notes).",
+        },
+      };
+    }
+
+    const { data: parentItem, error: parentErr } = await supabase
+      .from("items")
+      .select("id, code, lane_code, variant")
+      .eq("id", parentId)
+      .maybeSingle();
+
+    if (parentErr || !parentItem) {
+      return {
+        ok: false,
+        error: {
+          code: "INVALID_PARENT_ITEM",
+          message: "Parent item untuk varian B tidak ditemukan.",
+        },
+      };
+    }
+
+    if (parentItem.lane_code !== laneCode) {
+      return {
+        ok: false,
+        error: {
+          code: "PARENT_LANE_MISMATCH",
+          message: `Parent item (${parentItem.code}) harus berada di lane yang sama (${laneCode}).`,
+        },
+      };
+    }
+  }
+
+  const manualCode = input.code?.trim() ? input.code.trim().toUpperCase() : null;
+
   const { data, error } = await supabase.rpc("create_item_atomic", {
-    p_lane_code: input.laneCode,
-    p_title: input.title.trim(),
+    p_lane_code: laneCode,
+    p_title: title,
     p_prefix: prefix,
-    p_code: input.code ?? null,
+    p_code: manualCode,
     p_actor_person_id: input.actorPersonId ?? null,
     p_actor_label: input.actorLabel ?? null,
-    p_fields: input.fields ?? {},
+    p_fields: fields,
     p_assignments: input.assignments ?? [],
   });
 
   if (error) {
+    if (error.code === "23505") {
+      return {
+        ok: false,
+        error: {
+          code: "DUPLICATE_ITEM_CODE",
+          message: manualCode
+            ? `Kode item "${manualCode}" sudah digunakan. Gunakan kode lain atau kosongkan untuk generate otomatis.`
+            : "Kode item sudah digunakan. Silakan coba lagi.",
+          details: { dbCode: error.code, code: manualCode },
+        },
+      };
+    }
     return {
       ok: false,
       error: {

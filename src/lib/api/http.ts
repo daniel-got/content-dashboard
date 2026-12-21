@@ -57,6 +57,7 @@ export function domainErrorToApiError(err: DomainError): ApiError {
     case "VERSION_CONFLICT":
     case "DUPLICATE_PUBLICATION":
     case "DUPLICATE_SUBMISSION":
+    case "DUPLICATE_ITEM_CODE":
     case "IDEMPOTENCY_CONFLICT":
       return new ApiError(409, err.code, err.message, err.details);
     case "QC_PASS_FORBIDDEN":

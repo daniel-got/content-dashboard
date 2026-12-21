@@ -87,6 +87,14 @@ export default async function ItemsPage({ searchParams }: ItemsPageProps) {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            {(actor.system_role === "manager" || actor.system_role === "owner") && (
+              <Link
+                href="/items/new"
+                className="inline-flex items-center rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800"
+              >
+                + Buat Item
+              </Link>
+            )}
             <a
               href="/items/export"
               download="muse-content-items.csv"

@@ -131,32 +131,42 @@ export default async function DashboardPage({
           </p>
         </div>
 
-        <form method="GET" action="/" className="flex items-center gap-2">
-          <Link
-            href={`/?date=${shiftDate(selectedDate, -1)}`}
-            className="rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-sm hover:bg-neutral-100"
-          >
-            ←
-          </Link>
-          <input
-            type="date"
-            name="date"
-            defaultValue={selectedDate}
-            className="rounded border border-neutral-300 bg-white px-3 py-1.5 text-sm"
-          />
-          <button
-            type="submit"
-            className="rounded bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800"
-          >
-            Tampilkan
-          </button>
-          <Link
-            href={`/?date=${shiftDate(selectedDate, 1)}`}
-            className="rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-sm hover:bg-neutral-100"
-          >
-            →
-          </Link>
-        </form>
+        <div className="flex flex-wrap items-center gap-2">
+          {(actor.system_role === "manager" || actor.system_role === "owner") && (
+            <Link
+              href="/items/new"
+              className="rounded bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800"
+            >
+              + Buat Item
+            </Link>
+          )}
+          <form method="GET" action="/" className="flex items-center gap-2">
+            <Link
+              href={`/?date=${shiftDate(selectedDate, -1)}`}
+              className="rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-sm hover:bg-neutral-100"
+            >
+              ←
+            </Link>
+            <input
+              type="date"
+              name="date"
+              defaultValue={selectedDate}
+              className="rounded border border-neutral-300 bg-white px-3 py-1.5 text-sm"
+            />
+            <button
+              type="submit"
+              className="rounded bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800"
+            >
+              Tampilkan
+            </button>
+            <Link
+              href={`/?date=${shiftDate(selectedDate, 1)}`}
+              className="rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-sm hover:bg-neutral-100"
+            >
+              →
+            </Link>
+          </form>
+        </div>
       </div>
 
       {/* Summary Cards */}
