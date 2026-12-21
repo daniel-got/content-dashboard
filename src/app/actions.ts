@@ -3,14 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
+  canRecordPublication,
   executeTransition,
+  registerAsset,
+  registerPublication,
+  registerSubmission,
   validateItemPatch,
+  type AssetKind,
   type ItemStatus,
   type QcDecision,
   type TransitionAssetRef,
   type TransitionContext,
 } from "@/lib/domain";
-import { emitTransitionSystemMessages } from "@/lib/chat/service";
+import {
+  emitPublicationSystemMessage,
+  emitSubmissionSystemMessage,
+  emitTransitionSystemMessages,
+} from "@/lib/chat/service";
 import { requireActor } from "@/lib/auth/session";
 import { fromWibDateTimeLocal } from "@/lib/format";
 import { createServiceRoleClient } from "@/lib/supabase/server";
@@ -78,7 +87,7 @@ export async function transitionItemAction(
     return { ok: false, error: "Item tidak ditemukan." };
   }
 
-  const [laneRes, campaignRes, assignmentsRes, assetsRes, failedQcRes] =
+  const [laneRes, campaignRes, assignmentsRes, assetsRes, failedQcRes, pubsRes] =
     await Promise.all([
       supabase
         .from("lanes")
@@ -94,7 +103,7 @@ export async function transitionItemAction(
         : Promise.resolve({ data: null }),
       supabase
         .from("item_assignments")
-        .select("person_id, role")
+        .select("person_id, role_in_item")
         .eq("item_id", item.id),
       supabase
         .from("assets")
@@ -105,13 +114,17 @@ export async function transitionItemAction(
         .select("asset_version_reviewed")
         .eq("item_id", item.id)
         .in("decision", ["revise", "reject"])
-        .order("reviewed_at", { ascending: false })
+        .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle(),
+      supabase
+        .from("publications")
+        .select("id", { count: "exact", head: true })
+        .eq("item_id", item.id),
     ]);
 
   const hasPublisherAssigned = (assignmentsRes.data ?? []).some(
-    (a) => a.role === "publisher",
+    (a) => a.role_in_item === "publisher",
   );
 
   const ctx: TransitionContext = {
@@ -150,6 +163,7 @@ export async function transitionItemAction(
     hasPublisherAssigned,
     lastFailedQcAssetVersion:
       (failedQcRes.data?.asset_version_reviewed as number | null) ?? null,
+    publicationCount: pubsRes.count ?? 0,
   };
 
   const qcDecisionRaw = String(formData.get("qc_decision") ?? "").trim();
@@ -351,6 +365,214 @@ export async function editItemAction(formData: FormData): Promise<ActionResult> 
   }
 
   revalidatePath("/");
+  revalidatePath("/items");
+  if (itemCode) revalidatePath(`/items/${itemCode}`);
+  return { ok: true };
+}
+
+export async function registerPublicationAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  const actor = await requireActor();
+  const supabase = createServiceRoleClient();
+
+  const itemId = String(formData.get("item_id") ?? "").trim();
+  const itemCode = String(formData.get("item_code") ?? "").trim();
+  const platform = String(formData.get("platform") ?? "").trim();
+  const accountId = String(formData.get("account_id") ?? "").trim();
+  const publishedUrl = String(formData.get("published_url") ?? "").trim();
+  const publishedAtWib = String(formData.get("published_at_wib") ?? "").trim();
+  const notes = String(formData.get("notes") ?? "").trim() || null;
+
+  if (!itemId || !platform || !accountId || !publishedUrl) {
+    return {
+      ok: false,
+      error: "Platform, akun tujuan, dan URL publikasi wajib diisi.",
+    };
+  }
+
+  const [{ data: item, error: itemErr }, { data: assignments }] =
+    await Promise.all([
+      supabase
+        .from("items")
+        .select("id, code, lane_code, current_owner_id")
+        .eq("id", itemId)
+        .maybeSingle(),
+      supabase
+        .from("item_assignments")
+        .select("person_id, role_in_item")
+        .eq("item_id", itemId),
+    ]);
+
+  if (itemErr || !item) {
+    return { ok: false, error: "Item tidak ditemukan." };
+  }
+
+  if (
+    !canRecordPublication(
+      { id: actor.id, role: actor.system_role },
+      item,
+      assignments ?? [],
+    )
+  ) {
+    return {
+      ok: false,
+      error:
+        "Hanya publisher item, manager, atau owner yang dapat mencatat publikasi.",
+    };
+  }
+
+  const publishedAt = publishedAtWib ? fromWibDateTimeLocal(publishedAtWib) : null;
+
+  const res = await registerPublication(supabase, {
+    itemId,
+    platform,
+    accountId,
+    publishedUrl,
+    publishedAt,
+    actorPersonId: actor.id,
+    actorLabel: actor.name,
+    notes,
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error.message };
+  }
+
+  const { data: accountRow } = await supabase
+    .from("accounts")
+    .select("handle, display_name")
+    .eq("id", accountId)
+    .maybeSingle();
+
+  await emitPublicationSystemMessage(supabase, {
+    item: {
+      id: item.id as string,
+      code: item.code as string,
+      lane_code: item.lane_code as string,
+    },
+    publication: {
+      id: res.value.id as string,
+      platform: (res.value.platform as string) ?? platform,
+      published_url: (res.value.published_url as string) ?? publishedUrl,
+      account_label:
+        (accountRow?.handle as string | null) ??
+        (accountRow?.display_name as string | null) ??
+        null,
+    },
+    actorName: actor.name,
+  });
+
+  revalidatePath("/");
+  revalidatePath("/items");
+  if (itemCode) revalidatePath(`/items/${itemCode}`);
+  return { ok: true };
+}
+
+export async function registerSubmissionAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  const actor = await requireActor();
+  const supabase = createServiceRoleClient();
+
+  const itemId = String(formData.get("item_id") ?? "").trim();
+  const itemCode = String(formData.get("item_code") ?? "").trim();
+  const campaignId = String(formData.get("campaign_id") ?? "").trim();
+  const reviewStatus = String(formData.get("review_status") ?? "pending").trim();
+  const submittedAtWib = String(formData.get("submitted_at_wib") ?? "").trim();
+  const proofUrl = String(formData.get("proof_url") ?? "").trim() || null;
+  const notes = String(formData.get("notes") ?? "").trim() || null;
+
+  if (!itemId || !campaignId) {
+    return { ok: false, error: "Item dan campaign wajib diisi." };
+  }
+
+  const { data: item, error: itemErr } = await supabase
+    .from("items")
+    .select("id, code, lane_code, campaign_id")
+    .eq("id", itemId)
+    .maybeSingle();
+
+  if (itemErr || !item) {
+    return { ok: false, error: "Item tidak ditemukan." };
+  }
+
+  const submittedAt = submittedAtWib ? fromWibDateTimeLocal(submittedAtWib) : null;
+
+  const res = await registerSubmission(supabase, {
+    itemId,
+    campaignId,
+    submittedBy: actor.id,
+    submittedAt,
+    reviewStatus,
+    proofUrl,
+    notes,
+    actorLabel: actor.name,
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error.message };
+  }
+
+  const { data: campaignRow } = await supabase
+    .from("campaigns")
+    .select("title")
+    .eq("id", campaignId)
+    .maybeSingle();
+
+  await emitSubmissionSystemMessage(supabase, {
+    item: {
+      id: item.id as string,
+      code: item.code as string,
+      lane_code: item.lane_code as string,
+    },
+    submission: {
+      id: res.value.id as string,
+      review_status: (res.value.review_status as string) ?? reviewStatus,
+    },
+    campaignTitle: (campaignRow?.title as string | null) ?? campaignId,
+    actorName: actor.name,
+  });
+
+  revalidatePath("/");
+  revalidatePath("/items");
+  if (itemCode) revalidatePath(`/items/${itemCode}`);
+  return { ok: true };
+}
+
+export async function registerAssetAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  const actor = await requireActor();
+  const supabase = createServiceRoleClient();
+
+  const itemId = String(formData.get("item_id") ?? "").trim();
+  const itemCode = String(formData.get("item_code") ?? "").trim();
+  const kind = String(formData.get("kind") ?? "").trim() as AssetKind;
+  const driveUrl = String(formData.get("drive_url") ?? "").trim();
+  const provenanceNote =
+    String(formData.get("provenance_note") ?? "").trim() || null;
+
+  if (!itemId || !kind || !driveUrl) {
+    return {
+      ok: false,
+      error: "Jenis asset dan tautan Google Drive wajib diisi.",
+    };
+  }
+
+  const res = await registerAsset(supabase, {
+    itemId,
+    kind,
+    driveUrl,
+    provenanceNote,
+    uploadedBy: actor.id,
+  });
+
+  if (!res.ok) {
+    return { ok: false, error: res.error.message };
+  }
+
+  revalidatePath("/qc");
   revalidatePath("/items");
   if (itemCode) revalidatePath(`/items/${itemCode}`);
   return { ok: true };

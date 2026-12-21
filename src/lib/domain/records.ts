@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { extractDriveFileId, resolveItemPrefix } from "./codes";
-import { isValidDriveUrl } from "./guardrails";
+import {
+  checkAccountMatchesItemLane,
+  checkPublicationAllowedForCampaign,
+  isValidDriveUrl,
+  isValidHttpUrl,
+} from "./guardrails";
 import type { AssetKind, DomainResult } from "./types";
 
 export interface CreateItemInput {
@@ -123,6 +128,7 @@ export interface RegisterPublicationInput {
   platform: string;
   accountId: string;
   publishedUrl: string;
+  publishedAt?: string | null;
   actorPersonId?: string | null;
   actorLabel?: string | null;
   notes?: string | null;
@@ -132,7 +138,8 @@ export async function registerPublication(
   supabase: SupabaseClient,
   input: RegisterPublicationInput,
 ): Promise<DomainResult<Record<string, unknown>>> {
-  if (!input.publishedUrl.trim()) {
+  const trimmedUrl = input.publishedUrl.trim();
+  if (!trimmedUrl) {
     return {
       ok: false,
       error: {
@@ -142,11 +149,84 @@ export async function registerPublication(
     };
   }
 
+  if (!isValidHttpUrl(trimmedUrl)) {
+    return {
+      ok: false,
+      error: {
+        code: "INVALID_PUBLISHED_URL",
+        message: "URL publikasi harus berupa tautan http:// atau https:// yang valid.",
+        details: { publishedUrl: trimmedUrl },
+      },
+    };
+  }
+
+  const [{ data: item, error: itemErr }, { data: account, error: accErr }] =
+    await Promise.all([
+      supabase
+        .from("items")
+        .select("id, lane_code, campaign_id")
+        .eq("id", input.itemId)
+        .maybeSingle(),
+      supabase
+        .from("accounts")
+        .select("id, platform, lane_codes, is_active")
+        .eq("id", input.accountId)
+        .maybeSingle(),
+    ]);
+
+  if (itemErr || !item) {
+    return {
+      ok: false,
+      error: {
+        code: "ITEM_NOT_FOUND",
+        message: "Item tidak ditemukan.",
+      },
+    };
+  }
+
+  if (accErr || !account) {
+    return {
+      ok: false,
+      error: {
+        code: "ACCOUNT_NOT_FOUND",
+        message: "Akun tujuan tidak ditemukan.",
+      },
+    };
+  }
+
+  if (item.campaign_id) {
+    const { data: campaign } = await supabase
+      .from("campaigns")
+      .select("id, requires_product_link")
+      .eq("id", item.campaign_id)
+      .maybeSingle();
+
+    const campaignErr = checkPublicationAllowedForCampaign(
+      campaign
+        ? {
+            id: campaign.id as string,
+            requires_product_link: Boolean(campaign.requires_product_link),
+          }
+        : null,
+    );
+    if (campaignErr) return { ok: false, error: campaignErr };
+  }
+
+  const laneErr = checkAccountMatchesItemLane(
+    {
+      id: account.id as string,
+      lane_codes: (account.lane_codes as string[] | null) ?? [],
+      is_active: account.is_active as boolean | null,
+    },
+    item.lane_code as string,
+  );
+  if (laneErr) return { ok: false, error: laneErr };
+
   const { data, error } = await supabase.rpc("register_publication_atomic", {
     p_item_id: input.itemId,
     p_platform: input.platform.trim(),
     p_account_id: input.accountId,
-    p_published_url: input.publishedUrl.trim(),
+    p_published_url: trimmedUrl,
     p_actor_person_id: input.actorPersonId ?? null,
     p_actor_label: input.actorLabel ?? null,
     p_notes: input.notes ?? null,
@@ -166,13 +246,25 @@ export async function registerPublication(
     };
   }
 
-  return { ok: true, value: data as Record<string, unknown> };
+  const pubRecord = data as Record<string, unknown>;
+  if (input.publishedAt && pubRecord.id) {
+    const { data: updated } = await supabase
+      .from("publications")
+      .update({ published_at: input.publishedAt })
+      .eq("id", pubRecord.id)
+      .select("*")
+      .maybeSingle();
+    if (updated) return { ok: true, value: updated as Record<string, unknown> };
+  }
+
+  return { ok: true, value: pubRecord };
 }
 
 export interface RegisterSubmissionInput {
   itemId: string;
   campaignId: string;
   submittedBy?: string | null;
+  submittedAt?: string | null;
   reviewStatus?: string;
   externalRef?: string | null;
   proofUrl?: string | null;
@@ -209,5 +301,16 @@ export async function registerSubmission(
     };
   }
 
-  return { ok: true, value: data as Record<string, unknown> };
+  const subRecord = data as Record<string, unknown>;
+  if (input.submittedAt && subRecord.id) {
+    const { data: updated } = await supabase
+      .from("submissions")
+      .update({ submitted_at: input.submittedAt })
+      .eq("id", subRecord.id)
+      .select("*")
+      .maybeSingle();
+    if (updated) return { ok: true, value: updated as Record<string, unknown> };
+  }
+
+  return { ok: true, value: subRecord };
 }

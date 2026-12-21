@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { registerSubmission } from "@/lib/domain";
+import { emitSubmissionSystemMessage } from "@/lib/chat/service";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
   assertCanMutateItem,
@@ -26,7 +27,7 @@ export async function POST(
     return await withIdempotency(supabase, req, auth.personId, rawBody, async () => {
       const { data: item, error: itemErr } = await supabase
         .from("items")
-        .select("id, current_owner_id")
+        .select("id, code, lane_code, campaign_id, current_owner_id")
         .eq("code", code)
         .maybeSingle();
 
@@ -42,7 +43,9 @@ export async function POST(
       assertCanMutateItem(auth, item, assignments ?? []);
 
       const campaignId =
-        typeof body.campaign_id === "string" ? body.campaign_id : "";
+        typeof body.campaign_id === "string" && body.campaign_id.trim()
+          ? body.campaign_id.trim()
+          : (item.campaign_id as string | null) ?? "";
       if (!campaignId) {
         throw new ApiError(
           422,
@@ -51,10 +54,16 @@ export async function POST(
         );
       }
 
+      const submittedAt =
+        typeof body.submitted_at === "string" && body.submitted_at.trim()
+          ? body.submitted_at.trim()
+          : null;
+
       const res = await registerSubmission(supabase, {
         itemId: item.id as string,
         campaignId,
         submittedBy: auth.personId,
+        submittedAt,
         reviewStatus:
           typeof body.review_status === "string"
             ? body.review_status
@@ -67,6 +76,27 @@ export async function POST(
       });
 
       if (!res.ok) throw domainErrorToApiError(res.error);
+
+      const { data: campaignRow } = await supabase
+        .from("campaigns")
+        .select("title")
+        .eq("id", campaignId)
+        .maybeSingle();
+
+      await emitSubmissionSystemMessage(supabase, {
+        item: {
+          id: item.id as string,
+          code: item.code as string,
+          lane_code: item.lane_code as string,
+        },
+        submission: {
+          id: res.value.id as string,
+          review_status: (res.value.review_status as string) ?? "pending",
+        },
+        campaignTitle: (campaignRow?.title as string | null) ?? campaignId,
+        actorName: auth.personName,
+      });
+
       return { status: 201, body: { submission: res.value } };
     });
   } catch (err) {

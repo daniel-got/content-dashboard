@@ -96,6 +96,7 @@ export interface TransitionContext {
   assets: TransitionAssetRef[];
   hasPublisherAssigned: boolean;
   lastFailedQcAssetVersion?: number | null;
+  publicationCount?: number;
 }
 
 export interface TransitionRequest {

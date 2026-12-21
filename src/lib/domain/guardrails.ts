@@ -1,6 +1,7 @@
 import type {
   DomainError,
   ItemStatus,
+  SystemRole,
   TransitionAssetRef,
   TransitionContext,
   TransitionRequest,
@@ -44,6 +45,88 @@ export function isValidDriveUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isValidHttpUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export function canRecordPublication(
+  actor: { id: string; role: SystemRole },
+  item: { current_owner_id?: string | null },
+  assignments: Array<{ person_id: string; role_in_item?: string | null; role?: string | null }>,
+): boolean {
+  if (actor.role === "manager" || actor.role === "owner") {
+    return true;
+  }
+  if (actor.role === "publisher") {
+    return (
+      item.current_owner_id === actor.id ||
+      assignments.some((a) => a.person_id === actor.id)
+    );
+  }
+  return assignments.some(
+    (a) =>
+      a.person_id === actor.id &&
+      (a.role_in_item === "publisher" || a.role === "publisher"),
+  );
+}
+
+export function checkAccountMatchesItemLane(
+  account: { id?: string; lane_codes?: string[] | null; is_active?: boolean | null },
+  itemLaneCode: string,
+): DomainError | null {
+  if (account.is_active === false) {
+    return {
+      code: "ACCOUNT_INACTIVE",
+      message: "Akun tujuan tidak aktif dan tidak dapat digunakan untuk publikasi.",
+      details: { accountId: account.id },
+    };
+  }
+  const laneCodes = account.lane_codes ?? [];
+  if (!laneCodes.includes(itemLaneCode)) {
+    return {
+      code: "ACCOUNT_LANE_MISMATCH",
+      message: `Akun tujuan tidak termasuk dalam lane item ini (${itemLaneCode}).`,
+      details: { accountId: account.id, itemLaneCode, accountLaneCodes: laneCodes },
+    };
+  }
+  return null;
+}
+
+export function checkPublicationAllowedForCampaign(
+  campaign: { id: string; requires_product_link: boolean } | null,
+): DomainError | null {
+  if (campaign?.requires_product_link) {
+    return {
+      code: "PRODUCT_LINK_CAMPAIGN_BLOCKED",
+      message:
+        "Kampanye dengan kewajiban tautan produk tidak diperbolehkan mencatat publikasi.",
+      details: { campaignId: campaign.id },
+    };
+  }
+  return null;
+}
+
+export function checkPublishedToReviewing(
+  ctx: TransitionContext,
+): DomainError | null {
+  if (ctx.publicationCount !== undefined && ctx.publicationCount < 1) {
+    return {
+      code: "PUBLICATION_REQUIRED_FOR_REVIEWING",
+      message:
+        "Minimal satu publikasi harus tercatat sebelum transisi dari Published ke Reviewing.",
+      details: { itemCode: ctx.item.code, publicationCount: ctx.publicationCount },
+    };
+  }
+  return null;
 }
 
 function getCurrentAsset(

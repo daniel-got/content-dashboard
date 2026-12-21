@@ -49,7 +49,7 @@ export async function POST(
         throw new ApiError(404, "ITEM_NOT_FOUND", `Item ${code} tidak ditemukan.`);
       }
 
-      const [laneRes, campaignRes, assignmentsRes, assetsRes, failedQcRes] =
+      const [laneRes, campaignRes, assignmentsRes, assetsRes, failedQcRes, pubsRes] =
         await Promise.all([
           supabase
             .from("lanes")
@@ -65,7 +65,7 @@ export async function POST(
             : Promise.resolve({ data: null }),
           supabase
             .from("item_assignments")
-            .select("person_id, role")
+            .select("person_id, role_in_item")
             .eq("item_id", item.id),
           supabase
             .from("assets")
@@ -76,16 +76,20 @@ export async function POST(
             .select("asset_version_reviewed")
             .eq("item_id", item.id)
             .in("decision", ["revise", "reject"])
-            .order("reviewed_at", { ascending: false })
+            .order("created_at", { ascending: false })
             .limit(1)
             .maybeSingle(),
+          supabase
+            .from("publications")
+            .select("id", { count: "exact", head: true })
+            .eq("item_id", item.id),
         ]);
 
       const assignments = assignmentsRes.data ?? [];
       assertCanMutateItem(auth, item, assignments);
 
       const hasPublisherAssigned = assignments.some(
-        (a) => a.role === "publisher",
+        (a) => a.role_in_item === "publisher",
       );
 
       const ctx: TransitionContext = {
@@ -124,6 +128,7 @@ export async function POST(
         hasPublisherAssigned,
         lastFailedQcAssetVersion:
           (failedQcRes.data?.asset_version_reviewed as number | null) ?? null,
+        publicationCount: pubsRes.count ?? 0,
       };
 
       const res = await executeTransition(supabase, ctx, {

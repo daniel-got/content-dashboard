@@ -11,7 +11,9 @@ import { requireActor } from "@/lib/auth/session";
 import { getItemThread } from "@/lib/chat/service";
 import {
   ALLOWED_TRANSITIONS,
+  canRecordPublication,
   canRolePatchItem,
+  checkPublicationAllowedForCampaign,
   type ItemStatus,
   type TransitionAssetRef,
   type TransitionContext,
@@ -27,7 +29,11 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
   AddNoteForm,
   ItemChatReplyForm,
+  RegisterAssetForm,
+  RegisterPublicationForm,
+  RegisterSubmissionForm,
   TransitionControls,
+  type LaneAccountOption,
   type TransitionOption,
 } from "./ItemDetailForms";
 import { ItemEditForm } from "./ItemEditForm";
@@ -81,6 +87,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
     peopleRes,
     parentRes,
     chatThread,
+    accountsRes,
   ] = await Promise.all([
     supabase
       .from("lanes")
@@ -139,6 +146,13 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
           .maybeSingle()
       : Promise.resolve({ data: null }),
     getItemThread(supabase, item.id as string),
+    supabase
+      .from("accounts")
+      .select("id, platform, handle, display_name, lane_codes")
+      .eq("is_active", true)
+      .contains("lane_codes", [item.lane_code])
+      .order("platform", { ascending: true })
+      .order("handle", { ascending: true }),
   ]);
 
   const parentItem = parentRes.data as { id: string; code: string; title: string } | null;
@@ -150,6 +164,30 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
   const activePeople = (peopleRes.data ?? [])
     .filter((p) => p.is_active !== false)
     .map((p) => ({ id: p.id as string, name: p.name as string }));
+
+  const laneAccounts: LaneAccountOption[] = (accountsRes.data ?? []).map((a) => ({
+    id: a.id as string,
+    platform: a.platform as string,
+    handle: a.handle as string,
+    display_name: (a.display_name as string | null) ?? null,
+  }));
+
+  const canRecordPub = canRecordPublication(
+    { id: actor.id, role: actor.system_role },
+    item,
+    assignmentsRes.data ?? [],
+  );
+
+  const pubCampaignBlocked = checkPublicationAllowedForCampaign(
+    campaignRes.data
+      ? {
+          id: campaignRes.data.id as string,
+          requires_product_link: Boolean(campaignRes.data.requires_product_link),
+        }
+      : null,
+  );
+
+  const nowWibInput = toWibDateTimeLocal(new Date().toISOString());
 
   const canEdit = canRolePatchItem(actor.system_role);
 
@@ -197,6 +235,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
     hasPublisherAssigned,
     lastFailedQcAssetVersion:
       (failedQc?.asset_version_reviewed as number | null) ?? null,
+    publicationCount: (publicationsRes.data ?? []).length,
   };
 
   const currentStatus = item.status as ItemStatus;
@@ -489,6 +528,10 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                   ))}
                 </div>
               )}
+              <RegisterAssetForm
+                itemId={item.id as string}
+                itemCode={item.code as string}
+              />
             </section>
 
             {/* Publikasi & Submission */}
@@ -520,7 +563,7 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                               href={pub.published_url as string}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-blue-700 hover:underline"
+                              className="text-blue-700 hover:underline break-all"
                             >
                               {pub.published_url as string} ↗
                             </a>
@@ -532,6 +575,14 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                       ))}
                     </ul>
                   )}
+                  <RegisterPublicationForm
+                    itemId={item.id as string}
+                    itemCode={item.code as string}
+                    accounts={laneAccounts}
+                    canRecord={canRecordPub}
+                    blockedReason={pubCampaignBlocked?.message ?? null}
+                    defaultPublishedAtWib={nowWibInput}
+                  />
                 </div>
 
                 <div className="border-t border-neutral-100 pt-3">
@@ -571,6 +622,15 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                       ))}
                     </ul>
                   )}
+                  {campaignRes.data && (
+                    <RegisterSubmissionForm
+                      itemId={item.id as string}
+                      itemCode={item.code as string}
+                      campaignId={campaignRes.data.id as string}
+                      campaignTitle={campaignRes.data.title as string}
+                      defaultSubmittedAtWib={nowWibInput}
+                    />
+                  )}
                 </div>
               </div>
             </section>
@@ -593,6 +653,9 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                   itemCode={item.code as string}
                   version={item.version as number}
                   options={transitionOptions}
+                  publicationCount={publications.length}
+                  submissionCount={submissions.length}
+                  isCampaignItem={Boolean(campaignRes.data)}
                 />
               </div>
             </section>

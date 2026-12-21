@@ -315,6 +315,44 @@ export async function emitTransitionSystemMessages(
   }
 }
 
+export async function emitPublicationSystemMessage(
+  supabase: SupabaseClient,
+  params: {
+    item: { id: string; code: string; lane_code: string };
+    publication: { id: string; platform: string; published_url: string; account_label?: string | null };
+    actorName: string;
+  },
+): Promise<void> {
+  const { item, publication, actorName } = params;
+  const accountPart = publication.account_label ? ` (${publication.account_label})` : "";
+  await emitSystemChatMessage(supabase, {
+    channelName: item.lane_code.toLowerCase(),
+    itemId: item.id,
+    itemCode: item.code,
+    body: `#${item.code} dipublikasikan di ${publication.platform}${accountPart}: ${publication.published_url} (dicatat oleh ${actorName}).`,
+    dedupeKey: `publication:${publication.id}`,
+  });
+}
+
+export async function emitSubmissionSystemMessage(
+  supabase: SupabaseClient,
+  params: {
+    item: { id: string; code: string; lane_code: string };
+    submission: { id: string; review_status: string };
+    campaignTitle: string;
+    actorName: string;
+  },
+): Promise<void> {
+  const { item, submission, campaignTitle, actorName } = params;
+  await emitSystemChatMessage(supabase, {
+    channelName: item.lane_code.toLowerCase(),
+    itemId: item.id,
+    itemCode: item.code,
+    body: `#${item.code} disubmit ke kampanye "${campaignTitle}" (status: ${submission.review_status}) oleh ${actorName}.`,
+    dedupeKey: `submission:${submission.id}`,
+  });
+}
+
 export async function getChannelsWithUnread(
   supabase: SupabaseClient,
   personId: string,

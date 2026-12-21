@@ -3,6 +3,7 @@ import {
   checkHandoffQcAssets,
   checkPausedLane,
   checkProductLinkCampaign,
+  checkPublishedToReviewing,
   checkQcPassPermission,
   checkQcRejectNotes,
   checkRevisionResubmit,
@@ -143,6 +144,11 @@ export function validateTransition(
       (a) => a.kind === "final_video" && a.is_current,
     );
     qcAssetVersion = qcAssetVersion ?? finalVideo?.version ?? null;
+  }
+
+  if (fromStatus === "published" && toStatus === "reviewing") {
+    const err = checkPublishedToReviewing(ctx);
+    if (err) return { ok: false, error: err };
   }
 
   return {

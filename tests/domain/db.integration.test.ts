@@ -69,6 +69,8 @@ describe.skipIf(!canRunIntegration)("M1 DB integration tests (dev cloud)", () =>
     const { data: account, error: accErr } = await supabase
       .from("accounts")
       .select("id")
+      .eq("is_active", true)
+      .contains("lane_codes", ["CF"])
       .limit(1)
       .single();
     if (accErr || !account) throw new Error("No seeded account found.");
