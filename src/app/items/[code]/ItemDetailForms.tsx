@@ -7,6 +7,7 @@ import {
   registerPublicationAction,
   registerSubmissionAction,
   transitionItemAction,
+  updateItemCaptionAction,
 } from "@/app/actions";
 import { sendChatMessageAction } from "@/app/chat/actions";
 
@@ -380,6 +381,110 @@ export function ItemChatReplyForm({ itemCode }: ItemChatReplyFormProps) {
 interface RegisterAssetFormProps {
   itemId: string;
   itemCode: string;
+}
+
+interface OwnerCaptionFormProps {
+  itemId: string;
+  itemCode: string;
+  version: number;
+  initialCaption: string;
+}
+
+export function OwnerCaptionForm({
+  itemId,
+  itemCode,
+  version,
+  initialCaption,
+}: OwnerCaptionFormProps) {
+  const [isPending, startTransition] = useTransition();
+  const [isOpen, setIsOpen] = useState(false);
+  const [caption, setCaption] = useState(initialCaption);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+
+    const formData = new FormData();
+    formData.set("item_id", itemId);
+    formData.set("item_code", itemCode);
+    formData.set("version", String(version));
+    formData.set("caption_text", caption);
+
+    startTransition(async () => {
+      const res = await updateItemCaptionAction(formData);
+      if (!res.ok) {
+        setError(res.error ?? "Gagal menyimpan caption.");
+        return;
+      }
+      setSuccess("Caption berhasil disimpan.");
+      setIsOpen(false);
+    });
+  }
+
+  return (
+    <div className="mt-2">
+      {!isOpen ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setSuccess(null);
+              setIsOpen(true);
+            }}
+            className="rounded border border-neutral-300 bg-white px-2.5 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+          >
+            {initialCaption ? "Edit Caption" : "Isi Caption"}
+          </button>
+          {success && (
+            <span className="text-xs font-medium text-emerald-700">
+              {success}
+            </span>
+          )}
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="mt-2 space-y-2 rounded border border-neutral-200 bg-neutral-50 p-3"
+        >
+          <label
+            htmlFor="owner-caption-input"
+            className="block text-xs font-medium text-neutral-700"
+          >
+            Caption Item (khusus owner)
+          </label>
+          <textarea
+            id="owner-caption-input"
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
+            rows={4}
+            placeholder="Tulis caption final untuk item ini..."
+            className="w-full rounded border border-neutral-300 bg-white px-2.5 py-1.5 text-sm text-neutral-900 focus:border-neutral-500 focus:outline-none"
+          />
+          {error && <p className="text-xs text-red-700">{error}</p>}
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={isPending}
+              className="rounded bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50"
+            >
+              {isPending ? "Menyimpan..." : "Simpan Caption"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="rounded border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+            >
+              Batal
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
 }
 
 const ASSET_KIND_OPTIONS = [

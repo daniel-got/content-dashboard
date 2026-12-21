@@ -29,6 +29,7 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import {
   AddNoteForm,
   ItemChatReplyForm,
+  OwnerCaptionForm,
   RegisterAssetForm,
   RegisterPublicationForm,
   RegisterSubmissionForm,
@@ -456,6 +457,14 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                     {(item.caption_text as string | null) ||
                       "Belum ada caption."}
                   </p>
+                  {!canEdit && item.current_owner_id === actor.id && (
+                    <OwnerCaptionForm
+                      itemId={item.id as string}
+                      itemCode={item.code as string}
+                      version={item.version as number}
+                      initialCaption={(item.caption_text as string | null) ?? ""}
+                    />
+                  )}
                 </div>
 
                 {Boolean(item.variant_diff_notes) && (
@@ -528,10 +537,12 @@ export default async function ItemDetailPage({ params }: ItemDetailPageProps) {
                   ))}
                 </div>
               )}
-              <RegisterAssetForm
-                itemId={item.id as string}
-                itemCode={item.code as string}
-              />
+              {(canEdit || item.current_owner_id === actor.id) && (
+                <RegisterAssetForm
+                  itemId={item.id as string}
+                  itemCode={item.code as string}
+                />
+              )}
             </section>
 
             {/* Publikasi & Submission */}

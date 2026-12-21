@@ -34,6 +34,16 @@ export async function POST(
         throw new ApiError(404, "ITEM_NOT_FOUND", `Item ${code} tidak ditemukan.`);
       }
 
+      const isManagerOrOwner =
+        auth.role === "manager" || auth.role === "owner";
+      if (!isManagerOrOwner && item.current_owner_id !== auth.personId) {
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          "Anda hanya dapat mendaftarkan asset pada item yang menjadi milik Anda (current_owner).",
+        );
+      }
+
       const { data: assignments } = await supabase
         .from("item_assignments")
         .select("person_id")

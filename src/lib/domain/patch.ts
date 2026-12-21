@@ -49,6 +49,7 @@ export interface PatchItemSnapshot {
 export interface PatchValidationContext {
   item: PatchItemSnapshot;
   actorRole: SystemRole;
+  actorPersonId?: string | null;
   lane: {
     code: string;
     is_paused: boolean;
@@ -99,15 +100,42 @@ export function validateItemPatch(
   ctx: PatchValidationContext,
   body: Record<string, unknown>,
 ): DomainResult<ValidatedItemPatch> {
-  if (!canRolePatchItem(ctx.actorRole)) {
-    return {
-      ok: false,
-      error: {
-        code: "FORBIDDEN_PATCH_ROLE",
-        message: "Hanya manager atau owner yang dapat mengubah data item.",
-        details: { role: ctx.actorRole },
-      },
-    };
+  const isManagerOrOwner = canRolePatchItem(ctx.actorRole);
+
+  if (!isManagerOrOwner) {
+    const isProductionOrPublisher =
+      ctx.actorRole === "production" || ctx.actorRole === "publisher";
+    const isCurrentOwner =
+      Boolean(ctx.actorPersonId) &&
+      ctx.item.current_owner_id === ctx.actorPersonId;
+
+    if (!isProductionOrPublisher || !isCurrentOwner) {
+      return {
+        ok: false,
+        error: {
+          code: "FORBIDDEN_PATCH_ROLE",
+          message:
+            "Hanya manager/owner atau current_owner (untuk caption) yang dapat mengubah data item.",
+          details: { role: ctx.actorRole },
+        },
+      };
+    }
+
+    const nonVersionKeys = Object.keys(body).filter((k) => k !== "version");
+    const disallowedForOwner = nonVersionKeys.filter(
+      (k) => k !== "caption_text",
+    );
+    if (disallowedForOwner.length > 0) {
+      return {
+        ok: false,
+        error: {
+          code: "FORBIDDEN_PATCH_ROLE",
+          message:
+            "Role produksi/publisher hanya boleh mengubah field caption_text pada item miliknya sendiri.",
+          details: { role: ctx.actorRole, fields: disallowedForOwner },
+        },
+      };
+    }
   }
 
   const forbiddenUsed = Object.keys(body).filter((k) =>

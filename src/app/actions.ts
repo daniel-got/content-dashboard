@@ -659,6 +659,26 @@ export async function registerAssetAction(
     };
   }
 
+  const { data: itemRow, error: itemFetchErr } = await supabase
+    .from("items")
+    .select("id, current_owner_id")
+    .eq("id", itemId)
+    .maybeSingle();
+
+  if (itemFetchErr || !itemRow) {
+    return { ok: false, error: "Item tidak ditemukan." };
+  }
+
+  const isManagerOrOwner =
+    actor.system_role === "manager" || actor.system_role === "owner";
+  if (!isManagerOrOwner && itemRow.current_owner_id !== actor.id) {
+    return {
+      ok: false,
+      error:
+        "Anda hanya dapat mendaftarkan asset pada item yang menjadi milik Anda (current_owner).",
+    };
+  }
+
   const res = await registerAsset(supabase, {
     itemId,
     kind,
@@ -672,6 +692,72 @@ export async function registerAssetAction(
   }
 
   revalidatePath("/qc");
+  revalidatePath("/items");
+  if (itemCode) revalidatePath(`/items/${itemCode}`);
+  return { ok: true };
+}
+
+export async function updateItemCaptionAction(
+  formData: FormData,
+): Promise<ActionResult> {
+  const actor = await requireActor();
+  const supabase = createServiceRoleClient();
+
+  const itemId = String(formData.get("item_id") ?? "").trim();
+  const itemCode = String(formData.get("item_code") ?? "").trim();
+  const versionRaw = formData.get("version");
+  const expectedVersion = versionRaw ? Number(versionRaw) : NaN;
+  const captionText = String(formData.get("caption_text") ?? "").trim();
+
+  if (!itemId || !Number.isInteger(expectedVersion) || expectedVersion < 1) {
+    return { ok: false, error: "Data item atau versi tidak valid." };
+  }
+
+  const { data: item, error: itemErr } = await supabase
+    .from("items")
+    .select("id, code, lane_code, status, version, current_owner_id, caption_text")
+    .eq("id", itemId)
+    .maybeSingle();
+
+  if (itemErr || !item) {
+    return { ok: false, error: "Item tidak ditemukan." };
+  }
+
+  const isManagerOrOwner =
+    actor.system_role === "manager" || actor.system_role === "owner";
+  if (!isManagerOrOwner && item.current_owner_id !== actor.id) {
+    return {
+      ok: false,
+      error:
+        "Anda hanya dapat mengubah caption pada item yang menjadi milik Anda (current_owner).",
+    };
+  }
+
+  const { error: rpcErr } = await supabase.rpc("patch_item_atomic", {
+    p_item_id: item.id,
+    p_expected_version: expectedVersion,
+    p_fields: { caption_text: captionText || null },
+    p_actor_person_id: actor.id,
+    p_actor_label: actor.name,
+  });
+
+  if (rpcErr) {
+    if (
+      rpcErr.code === "40001" ||
+      rpcErr.message.includes("VERSION_CONFLICT")
+    ) {
+      return {
+        ok: false,
+        error:
+          "Item telah diubah oleh pengguna lain. Muat ulang halaman lalu coba lagi.",
+      };
+    }
+    return {
+      ok: false,
+      error: `Gagal menyimpan caption: ${rpcErr.message}`,
+    };
+  }
+
   revalidatePath("/items");
   if (itemCode) revalidatePath(`/items/${itemCode}`);
   return { ok: true };

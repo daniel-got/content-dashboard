@@ -83,7 +83,10 @@ export async function PATCH(
   try {
     const supabase = createServiceRoleClient();
     const auth = await authenticateAgentToken(supabase, req, "write:own-queue");
-    if (!canRolePatchItem(auth.role)) {
+    const isManagerOrOwner = canRolePatchItem(auth.role);
+    const isProductionOrPublisher =
+      auth.role === "production" || auth.role === "publisher";
+    if (!isManagerOrOwner && !isProductionOrPublisher) {
       throw new ApiError(
         403,
         "FORBIDDEN_PATCH_ROLE",
@@ -104,6 +107,15 @@ export async function PATCH(
 
       if (itemErr || !item) {
         throw new ApiError(404, "ITEM_NOT_FOUND", `Item ${code} tidak ditemukan.`);
+      }
+
+      if (!isManagerOrOwner && item.current_owner_id !== auth.personId) {
+        throw new ApiError(
+          403,
+          "FORBIDDEN_PATCH_ROLE",
+          "Anda hanya dapat mengubah caption pada item yang menjadi milik Anda (current_owner).",
+          { role: auth.role },
+        );
       }
 
       const { data: assignments } = await supabase
@@ -136,6 +148,7 @@ export async function PATCH(
             status: item.status as ItemStatus,
           },
           actorRole: auth.role,
+          actorPersonId: auth.personId,
           lane: lane ?? {
             code: item.lane_code as string,
             is_paused: item.lane_code === "MC",
